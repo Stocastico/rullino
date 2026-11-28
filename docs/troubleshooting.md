@@ -57,13 +57,14 @@ Check these in order:
 
 ## An edit document is rejected
 
-The message names the step and the parameter (see [Errors](./edit-document.md#errors)). Common ones:
+The message names the step and the parameter (see [Errors](./edit-document.md#errors)). To check a document without rendering anything, run `npx rullino validate edit.json` (it prints `edit.json: ok` or the problem for every file you give it, and exits 1 if any is invalid). Common ones:
 
 - `unknown filter "..."`: a typo, or a filter you did not pass in `filters` (custom filters must be listed when you build the renderer).
 - `unknown parameter "..."`: parameter names are in the [filter reference](./filters.md).
 - `unknown LUT {"ref":...}`: the renderer cannot resolve that name. The built-in looks are `look:<id>`; for your own LUTs pass `resolveLut`.
 - `its LUT "..." has no reference and cannot be serialised` (when writing a document): a loaded `.cube` file has no name. Give it one with the `lutRef` option of `serializeChain`, or keep that edit out of links.
 - `image param ... cannot be serialised`: *Remove object* and *Lens blur* hold images in memory; their results cannot go into a document or link.
+- A number outside a parameter's range is **not** an error: it is clamped (`ev: 99` renders as the maximum), so `validate` says `ok` for it. If a slider value seems to have no effect, compare it with the range in the [filter reference](./filters.md).
 
 ## The exported file carries the photo's metadata (or does not)
 

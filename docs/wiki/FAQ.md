@@ -12,6 +12,6 @@
 
 **Can I use it commercially?** Yes, MIT. Models keep their own (permissive) licences: [THIRD_PARTY_NOTICES.md](https://github.com/Stocastico/rullino/blob/main/THIRD_PARTY_NOTICES.md).
 
-**How do I render from a shell?** `npx rullino render --look <id> photos/ -o out/` (from 0.8 on npm; `rullino looks` lists the looks).
+**How do I render from a shell?** `npx rullino render --look <id> photos/ -o out/` (from 0.8 on npm; `rullino looks` lists the looks, `rullino validate edit.json` checks a document without rendering).
 
 **Something renders black or wrong.** [Troubleshooting](https://github.com/Stocastico/rullino/blob/main/docs/troubleshooting.md), then an issue with the browser, GPU and the playground's share link.
