@@ -6,7 +6,7 @@
 
 **Are browser and server results identical?** Within a published tolerance per filter, not bit for bit: GPUs keep intermediates in float16, and some filters make hard decisions. See the [parity table](https://github.com/Stocastico/rullino/blob/main/docs/parity.md).
 
-**Can I read RAW / HEIC / 16-bit files?** Not yet: input is 8-bit sRGB today. 16-bit and HDR come in 0.9, RAW in 0.11 (see the [[Roadmap]]).
+**Can I read RAW / HEIC / 16-bit files?** 16-bit PNG and TIFF, float TIFF, OpenEXR and Radiance files are read by `@rullino/codecs` (in `main`, released with 0.9). HEIC, AVIF and JPEG XL are read by the browser or sharp where they support them (`@rullino/codecs` has no decoder of its own for them; it takes one you pass in); RAW comes in 0.11 (see the [[Roadmap]]).
 
 **Layers, text, collages?** Not before 1.0: other tools do them well. 0.13 adds a simple overlay (watermarks, logos on batches).
 

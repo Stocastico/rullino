@@ -4,7 +4,7 @@
 - **The library**: the open photo-development engine. One edit document (JSON, specified), previewed on the GPU in the browser, rendered the same (within a published tolerance) in Node and from the command line; codecs, colour management, HDR, RAW, masks, Lightroom-preset and LUT interop, an embeddable editor.
 - **rullino tools**: web pages that each do one job on your machine (apply a look to a folder, make a LUT, web-ready export, compare renders; later Lightroom preset → LUT, RAW batch develop), each ending with "the same in your code".
 
-Everything runs locally. No generative AI. Full proposal: [road-to-1.0.md](https://github.com/Stocastico/rullino/blob/main/docs/design/road-to-1.0.md). Tracking: [#165](https://github.com/Stocastico/rullino/issues/165). Status: **proposal**, open for comments.
+Everything runs locally. No generative AI. Full proposal: [road-to-1.0.md](https://github.com/Stocastico/rullino/blob/main/docs/design/road-to-1.0.md). Tracking: [#165](https://github.com/Stocastico/rullino/issues/165). Status: **accepted** (15 Nov 2026); 0.8 and 0.9 are under way (most of 0.9, codecs, metadata, colour management and the HDR library part, is in `main`), open for comments.
 
 | Release | Theme | Epic |
 |---|---|---|

@@ -5,5 +5,5 @@
 - **Colour**: linear, premultiplied RGBA in `rgba16float` (GPU) / `Float32Array` (CPU); sRGB only at the edges; OKLab for perceptual adjustments.
 - **Pipeline**: consecutive pointwise filters fuse into one shader; each stage is cached by everything upstream, so a slider recomputes only what follows it; previews run at reduced size.
 - **Backends**: WebGPU in the browser; Dawn (the `webgpu` package) in Node; the CPU everywhere, in bands across Web Workers / worker threads (global statistics in two phases).
-- **Packages**: `core` (engine), `filters` (51 filters), `presets` (looks), `ml` (on-device models, ONNX Runtime injected), `web` and `node` (renderers; `rullino` CLI), `konva` (adapter).
+- **Packages**: `core` (engine), `filters` (53 filters), `presets` (looks), `ml` (on-device models, ONNX Runtime injected), `web` and `node` (renderers; `rullino` CLI), `konva` (adapter).
 - **Rules and the reasoning behind every decision**: [CLAUDE.md](https://github.com/Stocastico/rullino/blob/main/CLAUDE.md).
