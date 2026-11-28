@@ -113,3 +113,20 @@ readXmpEdit(clean.xmp!); // the edit document embedded as rullino:edit
 `exportMetadata` is the policy `@rullino/web` and `@rullino/node` apply on `render`: `'keep'` (the default: everything, GPS included), `'strip'` (only the colour profile, which says how to read the pixels), or `{ strip: ['gps', 'personal'] }`. Whatever is kept is made true of the export: orientation 1, the export's size, no thumbnail (it would show the unedited, uncropped original). GPS is the GPS IFD and XMP's `exif:GPS…`; personal fields are those that name or identify a person or a device (`PERSONAL_EXIF`: artist, owner, serial numbers, comments, MakerNote; XMP's creator, serial numbers and owner; IPTC's by-line, contact and writer; PNG's Author and Artist), while camera, copyright and location names stay. EXIF is edited **in place** (`editExif`): removed entries leave their directory and their values are zeroed, nothing moves, so the offsets of what is kept, a MakerNote's included, stay valid. XMP is edited by namespace with the rest of the packet left byte for byte (`editXmp`). A block that cannot be read is dropped, never copied unchecked.
 
 The fixtures were written by exiftool (camera, orientation, personal fields, GPS, thumbnail, XMP, IPTC and ICC in every format), with exiftool's reading as the reference; the stripped results are checked byte by byte (the removed names appear nowhere), and the written files pass `exiftool -validate`.
+
+## Speed
+
+Correct first, fast second: pure TypeScript is slower than native decoders with SIMD, and the point of this package is the same pixels everywhere, not speed. `pnpm bench:codecs` in the repository measures your machine; on a 12 MP image (4000 × 3000), median of 5, in a cloud container (not a real machine: read the ratios, not the milliseconds):
+
+| | `@rullino/codecs` | reference |
+|---|---|---|
+| decode PNG 8-bit | 260 ms | sharp 143 ms |
+| decode PNG 16-bit | 444 ms | sharp 210 ms |
+| decode TIFF 16-bit, Deflate | 458 ms | sharp 176 ms |
+| decode JPEG 4:2:0 | 301 ms | sharp 53 ms |
+| decode JPEG progressive | 477 ms | sharp 127 ms |
+| encode JPEG q90 | 525 ms | sharp 122 ms |
+| decode PNG 8-bit, in Chromium | 252 ms | browser decoder + readback 227 ms |
+| decode JPEG 4:2:0, in Chromium | 271 ms | browser decoder + readback 124 ms |
+
+PNG and TIFF rows are unfiltered as the data inflates, TIFF strips inflate in parallel where the runtime allows it, and JPEG upsamples and converts colour a row at a time; what is left is mostly the IDCT, Huffman decoding and first-touch memory. The output of every optimisation is checked to be identical (the same files as before, byte for byte).
