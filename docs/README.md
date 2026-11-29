@@ -8,7 +8,7 @@
 | [Concepts](./concepts.md) | Edit documents, the two implementations of every filter, what "the same" means, colour, `scale` |
 | [The edit document](./edit-document.md) | The JSON format: steps, parameters, masks, geometry, output, errors, versioning |
 | [Troubleshooting](./troubleshooting.md) | CPU instead of GPU, workers that do not load, black images, preview and export differences, Node setup |
-| [Filter reference](./filters.md) | All 51 filters with parameters, ranges and defaults (generated) |
+| [Filter reference](./filters.md) | All 53 filters with parameters, ranges and defaults (generated) |
 | [Parity table](./parity.md) | How far GPU and CPU may differ, per filter (generated) |
 
 **Guides by job**: [preview and export in the browser](./guides/preview-and-export.md) · [the same edit on the server](./guides/same-edit-on-the-server.md) · [looks and LUTs in your editor](./guides/looks-in-your-editor.md) · [remove an object on-device](./guides/remove-an-object.md) · [migrating from glfx.js and tui.image-editor](./guides/migrating-from-glfx-and-tui.md).
