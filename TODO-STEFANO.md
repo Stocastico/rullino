@@ -39,12 +39,15 @@ For each failure write down: machine, OS and browser versions, what you did, a s
 
 ## 2. GitHub settings (only you can)
 
-- [ ] Repository description, website (`https://stefanomasneri.com/rullino/`), topics (`webgpu`, `image-processing`, `photo-editing`, `wgsl`, `typescript`, `lut`, `konva`), a social preview image (Settings > General; the playground screenshot at 1280x640 works).
+- [ ] Repository description (the tagline), website (`https://stefanomasneri.com/rullino/`), topics (`webgpu`, `image-processing`, `photo-editing`, `typescript`, `lut`, `color-grading`, `konva`, `wgsl`: the list of #237), a social preview image (Settings > General; the playground screenshot at 1280x640 works).
 - [ ] Enable **Discussions** (Settings > General > Features) for questions, so issues stay for bugs.
 - [ ] Create the labels `good first issue` and `help wanted` and put them on two or three small real issues (Claude can write the issues).
 - [ ] Branch protection on `main`: required check `test` (see CLAUDE.md Decisions).
 
 ## 3. npm (manual parts)
+
+- [ ] **Keywords** (#240, in `main`, visible with the next release): decide whether `sharp-alternative` stays on `@rullino/web` and `@rullino/node`. `node` still uses sharp for JPEG / WebP output, so it can read as a stretch; removing it is a one-line change.
+- [ ] **Download baseline** for #237 (Claude's network cannot reach `api.npmjs.org`): `curl -s https://api.npmjs.org/downloads/range/2026-10-01:2026-11-28/@rullino/web` (and `node`); note the real weekly numbers on #237, and whether the first ones are registry mirrors and bots.
 
 - [ ] Trusted Publisher is set per package (CHANGELOG, "Releasing" step 1). Check the 7 packages once.
 - [ ] For each package on npmjs.com the page shows the **README of the published version**, so a README fix only appears after a new release. After 0.7.0 look at each package page once.

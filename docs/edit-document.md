@@ -152,6 +152,8 @@ How to encode the result. Everything is optional; unknown keys are rejected so a
 
 `parseEdit` and `parseChain` (and so every renderer) validate a whole document before rendering anything, and say which node, step and parameter is wrong. Everything wrong with a document is thrown as a `ParseError` (exported by `@rullino/core`), so an application can tell a bad document (show the message to whoever wrote it) from a failure of rullino itself (any other error: a bug, please report it). Property tests feed the parsers random and mangled documents to keep it that way.
 
+From a shell, `npx rullino validate edit.json other.json` runs the same check without a photo or a GPU: `edit.json: ok`, or the message below for each file that fails (exit code 1 if any does). It also reads files that are not JSON or not a document. Numbers outside a parameter's range are clamped, not errors, so they pass.
+
 ```text
 chain step 1: unknown filter "exposur"
 chain step 0 (exposure): unknown parameter "stops"

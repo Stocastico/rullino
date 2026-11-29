@@ -6,7 +6,7 @@
 
 Describe a photo edit once, as JSON. **Preview it live on the GPU** in the browser, **render the final file on a server**, or **replay it on the CPU** wherever there is no GPU, with output that agrees within a [published per-filter tolerance](./docs/parity.md). TypeScript, WebGPU, MIT, no runtime dependencies.
 
-51 filters cover classic image processing (blurs, Canny edges, thresholds, morphology, median, bilateral, CLAHE) and photo-app adjustments and looks (exposure, curves, white balance, colour grading, LUTs, vignette, grain), plus masks, crop / perspective geometry, export to PNG / JPEG / WebP and a few optional on-device AI tools. The **[playground](https://stefanomasneri.com/rullino/)** shows them on your own photo (it never leaves your machine), the **[tools](https://stefanomasneri.com/rullino/tools/)** do one job each with them (web-ready export, apply a look to a folder, LUT maker, compare two renders; they work offline once loaded); the **[API reference](https://stefanomasneri.com/rullino/docs/)** is generated from the sources.
+53 filters cover classic image processing (blurs, Canny edges, thresholds, morphology, median, bilateral, CLAHE) and photo-app adjustments and looks (exposure, curves, white balance, colour grading, LUTs, vignette, grain), plus masks, crop / perspective geometry, export to PNG / JPEG / WebP and a few optional on-device AI tools. The **[playground](https://stefanomasneri.com/rullino/)** shows them on your own photo (it never leaves your machine), the **[tools](https://stefanomasneri.com/rullino/tools/)** do one job each with them (web-ready export, apply a look to a folder, LUT maker, compare two renders; they work offline once loaded); the **[API reference](https://stefanomasneri.com/rullino/docs/)** is generated from the sources.
 
 [![The rullino playground: a photo with a look applied, before / after split, histogram and look gallery](./docs/playground.jpg)](https://stefanomasneri.com/rullino/)
 
@@ -93,17 +93,17 @@ WebGPU availability changes with each browser release: check [caniuse.com/webgpu
 | Package | What it is | You need it when |
 |---|---|---|
 | [`@rullino/web`](./packages/web/README.md) | Browser renderer: WebGPU, else the CPU in Web Workers (with band threads) | you render edits in a web page |
-| [`@rullino/node`](./packages/node/README.md) | Node renderer and the `rullino` command: the same shaders on Dawn, else the CPU (worker threads); files in and out through `sharp` | you render on a server, in a script or from a shell |
+| [`@rullino/node`](./packages/node/README.md) | Node renderer and the `rullino` command: the same shaders on Dawn, else the CPU (worker threads); PNG, JPEG and TIFF read with `@rullino/codecs`, other formats and JPEG / WebP output through `sharp` | you render on a server, in a script or from a shell |
 | [`@rullino/konva`](./packages/konva/README.md) | `attachEdit(node)`: a `Konva.Image` edited with documents, previews at screen size, full-resolution export | you build on Konva |
 | [`@rullino/codecs`](./packages/codecs/README.md) | PNG, JPEG and TIFF decoders and encoders in TypeScript: the same pixels from the same file in every browser and in Node, 16-bit and float included; other formats through decoders you pass in | you want identical input everywhere, 16-bit or float files, or no native image library |
 | [`@rullino/core`](./packages/core/README.md) | The engine: edit documents, `Pipeline`, masks, geometry, LUTs, colour maths, export, `defineFilter` | you want the low-level API or to write filters |
-| [`@rullino/filters`](./packages/filters/README.md) | 51 filters, each a WGSL shader plus a TypeScript reference | you pick filters yourself (the renderers include them) |
+| [`@rullino/filters`](./packages/filters/README.md) | 53 filters, each a WGSL shader plus a TypeScript reference | you pick filters yourself (the renderers include them) |
 | [`@rullino/presets`](./packages/presets/README.md) | Ten looks (LUT + vignette + grain) as steps, edit documents and `.cube` baking | you want ready-made looks |
 | [`@rullino/ml`](./packages/ml/README.md) | Optional on-device ML: select an object, remove an object, depth for lens blur (ONNX Runtime passed in) | you want those tools |
 
 All packages share one version number, are ESM only and have **no runtime dependencies**.
 
-> **Status: 0.x.** The API may still change between minor versions (changes are in the [changelog](./CHANGELOG.md)); `@rullino/core/internal` and `@rullino/ml/internal` are plumbing without a stability promise. Input is 8-bit sRGB (what the browser decodes); 16-bit PNG is supported as output. Not done yet: 16-bit / HDR / RAW input, metadata on export, analysis filters such as Hough; see the [road to 1.0](./docs/design/road-to-1.0.md).
+> **Status: 0.x.** The API may still change between minor versions (changes are in the [changelog](./CHANGELOG.md)); `@rullino/core/internal` and `@rullino/ml/internal` are plumbing without a stability promise. What is in `main` and not yet on npm (see *Unreleased* in the changelog): PNG, JPEG and TIFF read with `@rullino/codecs` (16-bit kept), EXIF / XMP / IPTC / ICC carried onto exports, ICC colour management with Display P3, Adobe RGB and Rec. 2020 output, HDR input (float TIFF, OpenEXR, Radiance) with tone mapping and Ultra HDR gain maps. Not done yet: RAW input, own decoders for HEIC, AVIF and JPEG XL (the browser's or sharp's is used, or one you pass to `@rullino/codecs`), LUT-based (CMYK, print) ICC profiles, showing HDR in the playground, analysis filters such as Hough; see the [road to 1.0](./docs/design/road-to-1.0.md).
 
 ## Roadmap
 
