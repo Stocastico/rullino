@@ -5,7 +5,7 @@ import * as api from './index';
 describe('@rullino/presets public API', () => {
   it('exports exactly these runtime names', () => {
     expect(Object.keys(api).sort()).toEqual([
-    'bakeLut', 'lookEdit', 'lookLut', 'lookLutRef', 'lookSteps', 'looks', 'resolveLookLut',
+    'bakeLut', 'importLightroomPreset', 'lookEdit', 'lookLut', 'lookLutRef', 'lookSteps', 'looks', 'resolveLookLut',
     ]);
   });
 });
