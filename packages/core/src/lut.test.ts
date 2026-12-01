@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLutCpu, createLut, formatCube, identityLut, lutFromFunction, parseCube, parseHald } from './lut';
+import { applyLutCpu, createLut, formatCube, identityLut, lutFromFunction, parse3dl, parseCube, parseHald } from './lut';
 
 describe('3D LUTs', () => {
   it('builds identity LUTs that map every colour to itself', () => {
@@ -108,5 +108,63 @@ describe('HaldCLUT', () => {
       expect(formatCube(createLut(2, new Float32Array(24).fill(0.1)))).toContain('\n0.1 0.1 0.1\n'); // six decimals, not float32 noise
       expect(lines.slice(-8)).toEqual(['0 0 0', '1 0 0', '0 1 0', '1 1 0', '0 0 1', '1 0 1', '0 1 1', '1 1 1']);
     });
+  });
+});
+
+describe('.3dl parser', () => {
+  /** Writes a LUT as a .3dl file: red slowest, blue fastest, integer outputs of `max`. */
+  const write = (n: number, f: (r: number, g: number, b: number) => [number, number, number], max: number, header = true) => {
+    const lines: string[] = [];
+    if (header) lines.push(Array.from({ length: n }, (_, i) => Math.round((i / (n - 1)) * max)).join(' '));
+    for (let r = 0; r < n; r++) for (let g = 0; g < n; g++) for (let b = 0; b < n; b++) {
+      lines.push(f(r / (n - 1), g / (n - 1), b / (n - 1)).map((v) => Math.round(v * max)).join(' '));
+    }
+    return lines.join('\n') + '\n';
+  };
+
+  it('reads an identity LUT at 10, 12 and 16 bits, with or without the header line', () => {
+    for (const max of [1023, 4095, 65535]) for (const header of [true, false]) {
+      const lut = parse3dl(write(5, (r, g, b) => [r, g, b], max, header));
+      expect(lut.size).toBe(5);
+      for (const c of [[0, 0, 0], [1, 1, 1], [0.25, 0.5, 0.75], [0.9, 0.1, 0.4]] as const) {
+        applyLutCpu(lut, c[0], c[1], c[2]).forEach((v, i) => expect(v).toBeCloseTo(c[i]!, 3));
+      }
+    }
+  });
+
+  it('puts red on the slowest axis (a red <-> blue swap comes back swapped)', () => {
+    const lut = parse3dl(write(3, (r, g, b) => [b, g, r], 1023));
+    expect(applyLutCpu(lut, 1, 0, 0)).toEqual([0, 0, 1].map((v) => expect.closeTo(v, 3)));
+    expect(applyLutCpu(lut, 0, 0, 1)).toEqual([1, 0, 0].map((v) => expect.closeTo(v, 3)));
+    // `data` has red fastest: node (r=2, g=0, b=0) is the third triple and holds the swapped colour.
+    expect(lut.data[6]).toBeCloseTo(0, 6);
+    expect(lut.data[8]).toBeCloseTo(1, 3);
+  });
+
+  it('takes the bit depth from the input positions when they say 4095 even if the outputs are small', () => {
+    const text = '0 2047 4095\n' + Array.from({ length: 27 }, () => '100 100 100').join('\n');
+    const lut = parse3dl(text);
+    expect(lut.data[0]).toBeCloseTo(100 / 4095, 6);
+  });
+
+  it('reads floating point outputs in [0, 1]', () => {
+    const lut = parse3dl('0 1\n' + ['0 0 0', '0 0 0.5', '0 0.5 0', '0 0.5 0.5', '0.5 0 0', '0.5 0 0.5', '0.5 0.5 0', '0.5 0.5 0.5'].join('\n'));
+    expect(lut.size).toBe(2);
+    expect(lut.data[3 * 7]).toBeCloseTo(0.5, 6);
+    expect(lut.data[(0 + 2 * (0 + 2 * 1)) * 3 + 2]).toBeCloseTo(0.5, 6); // the file's second entry is (r=0, g=0, b=1)
+  });
+
+  it('ignores comments, blank lines, CRLF and keyword lines (Mesh, gamma, 3DMESH, LUT8)', () => {
+    const body = write(2, (r, g, b) => [r, g, b], 1023, false).trim().split('\n');
+    const text = ['# made by hand', '', '3DMESH', 'Mesh 1 10', ...['0 1023'], 'gamma 1.0', ...body, ''].join('\r\n');
+    expect(parse3dl(text).size).toBe(2);
+  });
+
+  it('rejects malformed files with a clear message', () => {
+    expect(() => parse3dl('')).toThrow(/\.3dl: no entries/);
+    expect(() => parse3dl('1 2 3\n4 5')).toThrow(/\.3dl: bad line "4 5"/);
+    expect(() => parse3dl('0 1 2 3\n' + '1 2 3\n'.repeat(7))).toThrow(/\.3dl: expected 64 entries for size 4, got 7/);
+    expect(() => parse3dl('1 2 3\n'.repeat(10))).toThrow(/\.3dl: 10 entries are not a cube/);
+    expect(() => parse3dl('0 1\n' + '1 x 3\n'.repeat(8))).toThrow(/\.3dl: bad line/);
   });
 });
