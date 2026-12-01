@@ -82,9 +82,10 @@ describe('conformance: rendering', () => {
       within(got, ref.data as Uint16Array, c.tolerance);
     });
 
-    it(`${c.id} matches its reference on the Node renderer`, { timeout: 60_000 }, async () => {
+    // The renderer takes one image (documents with several inputs go through applyEdit, above).
+    it.runIf(Object.keys(c.inputs).length === 1)(`${c.id} matches its reference on the Node renderer`, { timeout: 60_000 }, async () => {
       const r = await renderer;
-      const out = await r.apply(sources(c), json(c.document));
+      const out = await r.apply(Object.values(sources(c))[0]!, json(c.document));
       const ref = await decodePng(new Uint8Array(read(c.reference)));
       within(encodeSrgb16(out), ref.data as Uint16Array, c.tolerance);
     });

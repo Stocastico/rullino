@@ -2,8 +2,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { detectFormat, readExif, readIptc, readMetadata, readXmpEdit } from '@rullino/codecs';
-import { parseEdit } from '@rullino/core';
-import { filters } from '@rullino/filters';
+import { formatCube, parse3dl, parseCube, parseEdit, serializeChain } from '@rullino/core';
+import { curves, filters, parseAcv } from '@rullino/filters';
 import { importLightroomPreset, lookEdit, looks, resolveLookLut } from '@rullino/presets';
 import { createRenderer } from './renderer';
 
@@ -18,7 +18,8 @@ const USAGE = `rullino: render an edit document onto photos (the server half of 
 usage:
   rullino render (--edit <edit.json> | --look <id>) <photo or folder>... [options]
   rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid)
-  rullino import <preset.xmp>...     convert Lightroom / Camera Raw presets to edit documents (-o folder), listing what was approximated or dropped
+  rullino import <file>...           convert Lightroom / Camera Raw presets (.xmp) and Photoshop curves (.acv) to edit documents (-o folder), listing what was approximated or dropped
+  rullino lut <file.3dl|.cube>...    convert LUTs to .cube files (-o folder)
   rullino looks                      list the built-in looks
   rullino info <photo>               what a photo carries: camera, date, GPS, profiles, and the edit it was rendered with
 
@@ -75,6 +76,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     if (command === 'info') return await info(inputs, io);
     if (command === 'validate') return await validate(inputs, io);
+    if (command === 'lut') return await convertLuts(inputs, values.out ?? DEFAULT_OUT, io);
     if (command === 'import') return await importPresets(inputs, values.out ?? DEFAULT_OUT, io);
     if (command !== 'render') throw new UsageError(`unknown command "${command}"`);
     return await render(values, inputs, io);
@@ -97,6 +99,15 @@ function number(name: string, text: string | undefined, min: number, max: number
 
 const DEFAULT_OUT = './rullino-out';
 
+/** A Photoshop curves file as an import result: one `curves` step, its curves mapped as they are. */
+function importAcv(bytes: Uint8Array) {
+  const c = parseAcv(bytes);
+  const identity = (p: readonly (readonly number[])[]) => p.length === 2 && p[0]![0] === 0 && p[0]![1] === 0 && p[1]![0] === 1 && p[1]![1] === 1;
+  const params = Object.fromEntries(Object.entries(c).filter(([, p]) => !identity(p)));
+  const steps = Object.keys(params).length > 0 ? [{ filter: curves, params }] : [];
+  return { steps, edit: serializeChain(steps), report: steps.length > 0 ? [{ setting: 'curves', value: '', status: 'mapped' as const, to: 'curves' }] : [], name: undefined };
+}
+
 /** `rullino import <preset.xmp>...`: each preset becomes `<name>.json` in the output folder; what could not be mapped exactly is listed. */
 async function importPresets(files: string[], outDir: string, io: CliIo): Promise<number> {
   if (files.length === 0) throw new UsageError('give at least one preset: rullino import <preset.xmp>... [-o folder]');
@@ -104,13 +115,13 @@ async function importPresets(files: string[], outDir: string, io: CliIo): Promis
   await mkdir(outDir, { recursive: true });
   for (const file of files) {
     try {
-      let text: string;
+      let bytes: Buffer;
       try {
-        text = await readFile(file, 'utf8');
+        bytes = await readFile(file);
       } catch (e) {
         throw new Error(`cannot read the file (${(e as Error).message})`);
       }
-      const result = importLightroomPreset(text);
+      const result = extname(file).toLowerCase() === '.acv' ? importAcv(bytes) : importLightroomPreset(bytes.toString('utf8'));
       const target = join(outDir, `${basename(file, extname(file))}.json`);
       try {
         await writeFile(target, JSON.stringify(result.edit, null, 2) + '\n', { flag: 'wx' });
@@ -124,6 +135,38 @@ async function importPresets(files: string[], outDir: string, io: CliIo): Promis
         if (i.status === 'mapped') continue;
         io.out(`  ${i.status.padEnd(12)} ${i.setting}${i.value !== '' ? ` (${i.value})` : ''}${i.to !== undefined ? ` -> ${i.to}` : ''}${i.note !== undefined ? `: ${i.note}` : ''}`);
       }
+    } catch (e) {
+      failed++;
+      io.err(`${file}: ${(e as Error).message}`);
+    }
+  }
+  return failed === 0 ? 0 : 1;
+}
+
+/** `rullino lut <file>...`: .3dl and .cube LUTs written as .cube files (six decimals, red fastest) in the output folder. */
+async function convertLuts(files: string[], outDir: string, io: CliIo): Promise<number> {
+  if (files.length === 0) throw new UsageError('give at least one LUT: rullino lut <file.3dl|file.cube>... [-o folder]');
+  let failed = 0;
+  await mkdir(outDir, { recursive: true });
+  for (const file of files) {
+    try {
+      const kind = extname(file).toLowerCase();
+      if (kind !== '.3dl' && kind !== '.cube') throw new Error('only .cube or .3dl files can be converted');
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch (e) {
+        throw new Error(`cannot read the file (${(e as Error).message})`);
+      }
+      const lut = kind === '.3dl' ? parse3dl(text) : parseCube(text);
+      const target = join(outDir, `${basename(file, extname(file))}.cube`);
+      try {
+        await writeFile(target, formatCube(lut), { flag: 'wx' });
+      } catch (e) {
+        if ((e as { code?: string }).code === 'EEXIST') throw new Error(`${target} already exists: pick another folder with -o`);
+        throw e;
+      }
+      io.out(`${file} -> ${target}: ${lut.size}³`);
     } catch (e) {
       failed++;
       io.err(`${file}: ${(e as Error).message}`);
