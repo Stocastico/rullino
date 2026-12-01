@@ -103,6 +103,68 @@ export function parseCube(text: string): Lut {
 }
 
 /**
+ * Parses an Autodesk / Lustre / Nuke `.3dl` file: an optional first line of input sample positions
+ * (its length is the size), then N³ lines of integer RGB outputs with **red varying slowest**
+ * (`.cube` has red fastest), 8, 10, 12 or 16 bits, or floats in [0, 1]. The bit depth follows the
+ * last input position when it is 255 / 1023 / 4095 / 65535, else a Lustre `Mesh <in> <out>` line,
+ * else the largest output value. Other keyword lines (`3DMESH`, `gamma`, `LUT8`…) and `#` comments
+ * are ignored.
+ */
+export function parse3dl(text: string): Lut {
+  const rows: number[][] = [];
+  let meshSize = 0;
+  let meshBits = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, '').trim();
+    if (line === '') continue;
+    const parts = line.split(/\s+/);
+    if (!Number.isFinite(Number(parts[0]))) {
+      if (/^mesh$/i.test(parts[0]!) && parts.length >= 3) {
+        const [a, b] = [Number(parts[1]), Number(parts[2])];
+        if (Number.isInteger(a) && a >= 0 && a <= 7 && Number.isInteger(b) && b >= 1 && b <= 16) [meshSize, meshBits] = [2 ** a + 1, b];
+      }
+      continue;
+    }
+    const v = parts.map(Number);
+    if (!v.every(Number.isFinite)) throw new SyntaxError(`.3dl: bad line "${line}"`);
+    rows.push(v);
+  }
+  if (rows.length === 0) throw new SyntaxError('.3dl: no entries');
+  // A first line that is not a triple is the input positions; a triple is one only when the rest is a cube of 3.
+  const first = rows[0]!;
+  const header = first.length !== 3 || rows.length - 1 === 27 ? first : undefined;
+  const entries = header ? rows.slice(1) : rows;
+  for (const e of entries) if (e.length !== 3) throw new SyntaxError(`.3dl: bad line "${e.join(' ')}"`);
+  let size = header ? header.length : meshSize;
+  if (!size) {
+    size = Math.round(Math.cbrt(entries.length));
+    if (size ** 3 !== entries.length) throw new SyntaxError(`.3dl: ${entries.length} entries are not a cube`);
+  }
+  if (entries.length !== size ** 3) throw new SyntaxError(`.3dl: expected ${size ** 3} entries for size ${size}, got ${entries.length}`);
+  const top = header ? header[header.length - 1]! : 0;
+  let max = [255, 1023, 4095, 65535].includes(top) ? top : meshBits ? 2 ** meshBits - 1 : top === 1 ? 1 : 0;
+  if (!max) {
+    let peak = 0;
+    let whole = true;
+    for (const e of entries) for (const x of e) {
+      peak = Math.max(peak, x);
+      if (!Number.isInteger(x)) whole = false;
+    }
+    max = !whole || peak <= 1 ? 1 : peak <= 1023 ? 1023 : peak <= 4095 ? 4095 : 65535;
+  }
+  const data = new Float32Array(size ** 3 * 3);
+  let i = 0;
+  for (let r = 0; r < size; r++) for (let g = 0; g < size; g++) for (let b = 0; b < size; b++) {
+    const e = entries[i++]!;
+    const o = (r + size * (g + size * b)) * 3;
+    data[o] = e[0]! / max;
+    data[o + 1] = e[1]! / max;
+    data[o + 2] = e[2]! / max;
+  }
+  return createLut(size, data);
+}
+
+/**
  * Writes a LUT as an Adobe/Resolve .cube file (the format `parseCube` reads): TITLE (double quotes
  * in it become single ones), LUT_3D_SIZE, DOMAIN_MIN / DOMAIN_MAX unless they are [0, 1]³, then
  * one RGB triple per line, red fastest, six decimals.

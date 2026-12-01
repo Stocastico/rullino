@@ -2,7 +2,7 @@
 
 A rullino edit is a piece of JSON: the steps to apply, optionally a frame for the picture (crop, turn, perspective) and how to export the result. The same document is previewed in the browser, replayed in a worker or on a server, stored next to a photo, put in a link, and sent between languages. This page is the reference for the format. For the ideas behind it, read [Concepts](./concepts.md); for the filters that go in `steps`, the [filter reference](./filters.md).
 
-- Current version: **2**. Version 1 documents (the same without `output`) are read and migrated.
+- Current version: **3** (a graph of named inputs and nodes, [below](#version-3-a-graph)); what `serializeChain` writes. Versions 1 and 2 (a list of `steps`, optionally with `geometry` and `output`: most of this page) are read forever and migrated.
 - Machine-readable description: [`@rullino/core/edit.schema.json`](../packages/core/edit.schema.json) (JSON Schema 2020-12), for validating documents outside JavaScript. The schema covers the shape only; `parseChain` in `@rullino/core` is the authority, because it also knows the filters (ids, parameter ranges and types), that a perspective quad is convex and that a crop lies inside the frame.
 - Documents are made by `serializeChain`, the playground (**Code** button, share links: a short link stores the document, never the photo, on rullino's [short-link service](https://github.com/Stocastico/rullino/tree/main/apps/short-links), the long one carries it in the URL) or by hand, and rendered by `applyEdit` or by a renderer (`@rullino/web`, `@rullino/node`, `@rullino/konva`).
 
@@ -148,6 +148,47 @@ How to encode the result. Everything is optional; unknown keys are rejected so a
 
 `output` describes *export*. Interactive previews (`@rullino/konva`'s `set`, a slider-driven canvas) ignore `longSide` and render at the size they show.
 
+## Version 3: a graph
+
+A version 3 document names its **inputs** (the images it needs) and lists **nodes**, each reading inputs or other nodes: a version 2 document is the special case of one input and one node. It is what you write when two images or two chains have to meet: a grade at partial strength, a selective black and white, a resize followed by output sharpening, the before and after of a look in one render.
+
+```json graph
+{
+  "version": 3,
+  "inputs": { "photo": {} },
+  "nodes": [
+    { "id": "out", "kind": "mix", "from": ["colour", "mono"], "amount": 0.6 },
+    { "id": "mono", "from": "colour", "steps": [{ "filter": "grayscale", "params": {} }] },
+    { "id": "colour", "from": "photo", "steps": [{ "filter": "exposure", "params": { "ev": 0.3 } }] }
+  ],
+  "output": { "node": "out", "format": "jpeg", "quality": 0.9 }
+}
+```
+
+- **`inputs`**: names (`[a-z][a-z0-9-]*`) with an object for future hints (`{}` today). A renderer is given one image per input: a single image for a document with one input, otherwise a record by name.
+- **`nodes`**: each has an `id` (same rules, one namespace with the inputs, no duplicates), a `kind` (default `chain`) and `from` (a name, or a list of two for `mix`), which may name **any node in the list, in any order**: the renderer sorts them (ties in list order), says so by name when they form a cycle, and does not render nodes the output does not need.
+- **`output`**: what version 2 has, plus `node`, the node to render (default: the last one).
+
+| `kind` | `from` | Fields | Result |
+|---|---|---|---|
+| `chain` (default) | one | `steps`, `geometry` | Exactly what a version 2 document does: the frame, then the steps (masks included). |
+| `mix` | two | `amount` (0 to 1, default 0.5), `mask` (optional) | `a + (b − a) · amount · mask`, in linear premultiplied light. The two inputs must have the same size; resize one first otherwise. |
+| `resize` | one | `longSide` (whole pixels) or `scale` (0 to 1) | Linear-light area downscale (what `output.longSide` does), never enlarges. Steps can follow it in another node, so sharpening for screens comes after the resize. |
+
+```json graph
+{
+  "version": 3,
+  "inputs": { "main": {} },
+  "nodes": [
+    { "id": "small", "kind": "resize", "from": "main", "longSide": 1600 },
+    { "id": "web", "from": "small", "steps": [{ "filter": "unsharpMask", "params": { "amount": 0.5, "sigma": 0.6 } }] }
+  ],
+  "output": { "node": "web", "format": "webp", "quality": 0.85 }
+}
+```
+
+Lengths in pixels (`sigma` above) are pixels of the image the node reads: after the resize, of the 1600 px picture. Version 3 documents are checked by `parseEdit`, which reads every version; `parseChain` reads the ones that are a single chain on a single input. [`spec/`](../spec/README.md) has the conformance suite: documents that must be accepted or refused, and documents with their expected pixels.
+
 ## Errors
 
 `parseEdit` and `parseChain` (and so every renderer) validate a whole document before rendering anything, and say which node, step and parameter is wrong. Everything wrong with a document is thrown as a `ParseError` (exported by `@rullino/core`), so an application can tell a bad document (show the message to whoever wrote it) from a failure of rullino itself (any other error: a bug, please report it). Property tests feed the parsers random and mangled documents to keep it that way.
@@ -169,4 +210,4 @@ Treat documents from users as untrusted input and render them with a limit on im
 
 ## Versioning
 
-The `version` field is the format, not the library. **Version 3** (named inputs and a graph of nodes, so that two images or two chains can meet: see the [design](./design/edit-document-v3.md)) is being added in 0.8: `parseEdit` reads it, `applyEdit` renders it (pass a record of images by input name), and so do `@rullino/web`, `@rullino/node` and the `rullino` command for documents with one input. `serializeChain` writes version 3 (one input `main`, one chain node `edit`, the shape `migrateEdit` gives a version 2 document); this page describes version 2, which is shorter to write by hand and is read forever. A new library version reads every older document; writing always produces the current one. `migrateChain` lifts old documents explicitly (version 1 → 2 is a copy with `version: 2`). While rullino is 0.x the format may still change between minor versions, with a migration and a note in the [changelog](../CHANGELOG.md); a document you keep for years should be stored with the library version that wrote it.
+The `version` field is the format, not the library. **Version 3** (named inputs and a graph of nodes, so that two images or two chains can meet: see the [design](./design/edit-document-v3.md)) came in 0.8: `parseEdit` reads it, `applyEdit` renders it (pass a record of images by input name), and so do `@rullino/web`, `@rullino/node` and the `rullino` command for documents with one input. `serializeChain` writes version 3 (one input `main`, one chain node `edit`, the shape `migrateEdit` gives a version 2 document); version 2, described above, is shorter to write by hand and is read forever. A new library version reads every older document; writing always produces the current one. `migrateChain` lifts old documents explicitly (version 1 → 2 is a copy with `version: 2`). While rullino is 0.x the format may still change between minor versions, with a migration and a note in the [changelog](../CHANGELOG.md); a document you keep for years should be stored with the library version that wrote it.

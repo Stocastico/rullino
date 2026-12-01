@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "inputs": {
+    "main": {}
+  },
+  "nodes": [
+    {
+      "id": "a",
+      "from": "ghost",
+      "steps": []
+    }
+  ]
+}

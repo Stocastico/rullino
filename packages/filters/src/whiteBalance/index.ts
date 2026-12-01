@@ -1,4 +1,4 @@
-import { defineFilter, luminance, type Rgba } from '@rullino/core';
+import { createImage, defineFilter, luminance, type Rgba } from '@rullino/core';
 
 /** Stops of red/blue (temperature) or green (tint) shift at the ends of the sliders. */
 const RANGE = 0.5;
@@ -37,6 +37,19 @@ fn apply(c: vec4f, p: Params) -> vec4f {
   pixel: ([r, g, b, a], { temperature, tint }): Rgba => {
     const [kr, kg, kb] = gains(temperature, tint);
     return [r * kr, g * kg, b * kb, a];
+  },
+  fast: (src, { temperature, tint }) => {
+    const [kr, kg, kb] = gains(temperature, tint);
+    const s = src.data;
+    const out = createImage(src.width, src.height);
+    const d = out.data;
+    for (let i = 0; i < s.length; i += 4) {
+      d[i] = s[i]! * kr;
+      d[i + 1] = s[i + 1]! * kg;
+      d[i + 2] = s[i + 2]! * kb;
+      d[i + 3] = s[i + 3]!;
+    }
+    return out;
   },
   tolerance: { abs: 1e-6, rel: 2 ** -10 },
 });

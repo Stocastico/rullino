@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lightroom preset to look and LUT: convert .xmp presets · rullino tools</title>
+  <meta name="description" content="Convert Lightroom and Camera Raw presets (.xmp) into a rullino edit document and a .cube LUT, with a report of what was approximated or dropped. Runs in your browser: nothing is uploaded." />
+  <link rel="stylesheet" href="../src/style.css" />
+  <link rel="manifest" href="../manifest.webmanifest" />
+  <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#2b59c3" />
+</head>
+<body>
+<main>
+  <p><a href="../">← rullino tools</a></p>
+  <h1>Lightroom preset to look and LUT</h1>
+  <p>Drop one or more Lightroom or Camera Raw presets (<strong>.xmp</strong>) and get each back as a rullino <strong>edit document</strong> (JSON), a <strong>.cube</strong> LUT of its colour part for DaVinci Resolve, Premiere or OBS, and a <strong>report</strong> of what was mapped, approximated or dropped. Adobe's rendering is not public, so the conversion is an approximation: the report says where. <strong>Nothing is uploaded.</strong></p>
+
+  <label for="presets">Presets (.xmp)</label>
+  <input id="presets" type="file" accept=".xmp,application/xml,text/xml" multiple />
+  <label for="photo">A photo to preview the first preset on (optional)</label>
+  <input id="photo" type="file" accept="image/*" />
+
+  <div class="compare">
+    <figure><canvas id="before" width="1" height="1"></canvas><figcaption>Before</figcaption></figure>
+    <figure><canvas id="after" width="1" height="1"></canvas><figcaption>With the preset</figcaption></figure>
+  </div>
+
+  <div id="results"></div>
+  <p id="downloads"></p>
+  <p id="status"></p>
+
+  <h2>The same in your code</h2>
+  <pre id="code">import { importLightroomPreset } from '@rullino/presets';
+
+const { edit, report } = importLightroomPreset(xmpText);
+// edit is an edit document; report lists each setting as mapped, approximated or dropped.
+// From a terminal: npx rullino import preset.xmp -o looks/</pre>
+</main>
+<script type="module" src="../src/lightroom/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+Licensing of the specification folder
+
+- The specification text (the Markdown files in this folder and the format reference they point to) is
+  licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0):
+  https://creativecommons.org/licenses/by/4.0/legalcode
+
+- Everything else here (the conformance documents, reference images and the runner) and all the code in
+  this repository is licensed under the MIT licence, see ../LICENSE.
+
+The CC BY 4.0 legal text is to be added next to this file by the maintainer (see TODO-STEFANO.md).

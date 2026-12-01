@@ -3,7 +3,7 @@
 // long side 100, PNG; the downloaded zip must hold both, each at the expected size and with no chunk
 // but IHDR / IDAT / IEND (no metadata). Apply a look to a folder: previews, a bad document, the export
 // (Noir must come back grey) and cancel. LUT maker: saturation −1 makes the preview and the .cube grey.
-// Compare two renders: identical, one pixel off, two sizes. Offline: every page with the network off.
+// Lightroom presets: a preset gives its report, a grey preview and a download. Compare two renders: identical, one pixel off, two sizes. Offline: every page with the network off.
 // Fails on a console error, a failed request or a 404.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -238,6 +238,30 @@ try {
 
   // Compare two renders: identical, one pixel off by 10 levels (differs at 2, agrees at 10, red in the
   // map at that pixel), two sizes (said so).
+  // Lightroom presets: one preset in (exposure up, saturation down, grain, an unsupported texture) must give
+  // a document, a .cube, a report that names what was dropped, and a grey preview.
+  await page.goto(base);
+  await page.click('a[href="./lightroom/"]');
+  await page.waitForURL(/lightroom/);
+  await page.setInputFiles('#photo', { name: 'colour.png', mimeType: 'image/png', buffer: png(120, 80) });
+  const preset = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Exposure2012="+0.50" crs:Saturation="-100" crs:GrainAmount="30" crs:Texture="+20"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Smoke Preset</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>`;
+  await page.setInputFiles('#presets', { name: 'Smoke Preset.xmp', mimeType: 'application/xml', buffer: Buffer.from(preset) });
+  await page.waitForFunction(() => Number(document.getElementById('status')?.dataset.frame ?? 0) > 0, null, { timeout: 120000 });
+  const reported = await page.textContent('#results');
+  if (!reported.includes('Smoke Preset: 1 mapped, 2 approximated, 1 dropped') || !/dropped\s+Texture/.test(reported)) failures.push(`lightroom: the report says "${reported}"`);
+  const greyed = await page.$eval('#after', (c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let m = 0;
+    for (let i = 0; i < d.length; i += 4) m = Math.max(m, Math.abs(d[i] - d[i + 1]), Math.abs(d[i + 1] - d[i + 2]));
+    return m;
+  });
+  if (greyed > 3) failures.push(`lightroom: saturation -100 left a colour spread of ${greyed} in the preview`);
+  const [lrDownload] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+  if (lrDownload.suggestedFilename() !== 'rullino-presets.zip') failures.push(`lightroom: download is named ${lrDownload.suggestedFilename()}`);
+  await page.setInputFiles('#presets', { name: 'bad.xmp', mimeType: 'application/xml', buffer: Buffer.from('nope') });
+  await page.waitForFunction(() => document.getElementById('status').dataset.error === 'true');
+  if (!(await page.textContent('#status')).includes('not a Lightroom preset')) failures.push('lightroom: a bad file did not say what is wrong');
+
   await page.goto(base);
   await page.click('a[href="./compare/"]');
   await page.waitForURL(/compare/);
@@ -280,7 +304,7 @@ try {
   );
   if (!controlled) failures.push('offline: no service worker took control of the page within 30 s');
   await context.setOffline(true);
-  for (const path of ['', 'web-export/', 'look-folder/', 'lut-maker/', 'compare/']) {
+  for (const path of ['', 'web-export/', 'look-folder/', 'lut-maker/', 'lightroom/', 'compare/']) {
     try {
       await off.goto(`${base}${path}`);
       const h1 = await off.textContent('h1');

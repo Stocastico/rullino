@@ -165,6 +165,95 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     expect(await readdir(dir)).not.toContain('out');
   });
 
+  describe('import', () => {
+    const preset = (attrs: string) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Moody Teal</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>`;
+
+    it('writes the preset as an edit document that validates and renders, and prints what was approximated or dropped', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'moody.xmp'), preset('crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Texture="+30"'));
+      const r = await run(['import', join(dir, 'moody.xmp'), '-o', join(dir, 'looks')]);
+      expect(r.code).toBe(0);
+      const target = join(dir, 'looks', 'moody.json');
+      expect(r.out).toContain(`${join(dir, 'moody.xmp')} (Moody Teal) -> ${target}: 1 mapped, 1 approximated, 1 dropped`);
+      expect(r.out).toMatch(/dropped\s+Texture \(\+30\): no texture filter/);
+      expect(r.out).toMatch(/approximated\s+Contrast2012 \(\+20\)/);
+      expect(await run(['validate', target])).toMatchObject({ code: 0 });
+      const out = join(dir, 'out');
+      expect((await run(['render', '--edit', target, join(dir, 'in', 'a.png'), '-o', out])).code).toBe(0);
+    });
+
+    it('imports several presets, names files after the preset file, refuses to overwrite one and reports a bad file once it is done with the others', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'a.xmp'), preset('crs:Saturation="-20"'));
+      await writeFile(join(dir, 'bad.xmp'), 'not xmp');
+      await writeFile(join(dir, 'c.xmp'), preset('crs:Vibrance="+10"'));
+      const r = await run(['import', join(dir, 'a.xmp'), join(dir, 'bad.xmp'), join(dir, 'c.xmp'), '-o', join(dir, 'o')]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/bad\.xmp: not a Lightroom preset/);
+      expect((await readdir(join(dir, 'o'))).sort()).toEqual(['a.json', 'c.json']);
+      const again = await run(['import', join(dir, 'a.xmp'), '-o', join(dir, 'o')]);
+      expect(again.code).toBe(1);
+      expect(again.err).toMatch(/already exists/);
+    });
+
+    it('imports a Photoshop .acv curves file as a curves step', async () => {
+      const dir = await workspace();
+      // version 4, 4 curves: RGB (0,0)-(64 in -> 80 out)-(255,255), then three identities. Pairs are (output, input).
+      const u16 = (...v: number[]) => Buffer.from(v.flatMap((x) => [x >> 8, x & 255]));
+      const id = [2, 0, 0, 255, 255];
+      await writeFile(join(dir, 'Lift.acv'), Buffer.concat([u16(4, 4, 3, 0, 0, 80, 64, 255, 255), u16(...id), u16(...id), u16(...id)]));
+      const r = await run(['import', join(dir, 'Lift.acv'), '-o', join(dir, 'o')]);
+      expect(r).toMatchObject({ code: 0, err: '' });
+      expect(r.out).toContain(`${join(dir, 'o', 'Lift.json')}: 1 mapped, 0 approximated, 0 dropped`);
+      const doc = JSON.parse(await readFile(join(dir, 'o', 'Lift.json'), 'utf8'));
+      expect(doc.nodes[0].steps).toEqual([{ filter: 'curves', params: { rgb: [[0, 0], [64 / 255, 80 / 255], [1, 1]] } }]);
+      expect((await run(['validate', join(dir, 'o', 'Lift.json')])).code).toBe(0);
+    });
+
+    it('needs a file', async () => {
+      expect(await run(['import'])).toMatchObject({ code: 2, err: expect.stringMatching(/give at least one preset/) });
+    });
+  });
+
+  describe('lut', () => {
+    const swap3dl = (() => {
+      const rows: string[] = [];
+      for (let r = 0; r < 2; r++) for (let g = 0; g < 2; g++) for (let b = 0; b < 2; b++) rows.push(`${b * 1023} ${g * 1023} ${r * 1023}`);
+      return `0 1023\n${rows.join('\n')}\n`;
+    })();
+
+    it('converts a .3dl to a .cube (red fastest) and says what it wrote', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'Swap Look.3dl'), swap3dl);
+      const r = await run(['lut', join(dir, 'Swap Look.3dl'), '-o', join(dir, 'cubes')]);
+      expect(r).toMatchObject({ code: 0, err: '' });
+      const target = join(dir, 'cubes', 'Swap Look.cube');
+      expect(r.out).toBe(`${join(dir, 'Swap Look.3dl')} -> ${target}: 2³`);
+      const text = await readFile(target, 'utf8');
+      expect(text).toContain('LUT_3D_SIZE 2');
+      // Entry 1 of a .cube is (r=1, g=0, b=0): it holds the swapped colour (0 0 1).
+      expect(text.trim().split('\n').slice(-8)[1]).toBe('0 0 1');
+    });
+
+    it('rewrites a .cube too, refuses to overwrite, and reports a bad file once it is done with the others', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'a.cube'), 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n');
+      await writeFile(join(dir, 'bad.3dl'), '1 2 3\n4 5');
+      const r = await run(['lut', join(dir, 'a.cube'), join(dir, 'bad.3dl'), '-o', join(dir, 'o')]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/bad\.3dl: \.3dl: bad line/);
+      expect(await readdir(join(dir, 'o'))).toEqual(['a.cube']);
+      expect((await run(['lut', join(dir, 'a.cube'), '-o', join(dir, 'o')])).err).toMatch(/already exists/);
+    });
+
+    it('needs a file, and only knows .cube and .3dl', async () => {
+      expect(await run(['lut'])).toMatchObject({ code: 2, err: expect.stringMatching(/give at least one LUT/) });
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.xyz'), '');
+      expect((await run(['lut', join(dir, 'x.xyz')])).err).toMatch(/x\.xyz: .*\.cube or \.3dl/);
+    });
+  });
+
   describe('validate', () => {
     const doc = (d: unknown) => JSON.stringify(d);
 
