@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "inputs": {
+    "photo": {}
+  },
+  "nodes": [
+    {
+      "id": "out",
+      "kind": "mix",
+      "from": [
+        "colour",
+        "mono"
+      ],
+      "amount": 0.6
+    },
+    {
+      "id": "mono",
+      "from": "colour",
+      "steps": [
+        {
+          "filter": "grayscale",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "colour",
+      "from": "photo",
+      "steps": [
+        {
+          "filter": "exposure",
+          "params": {
+            "ev": 0.3
+          }
+        }
+      ]
+    }
+  ],
+  "output": {
+    "node": "out"
+  }
+}

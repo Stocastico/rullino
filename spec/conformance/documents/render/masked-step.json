@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "steps": [
+    {
+      "filter": "exposure",
+      "params": {
+        "ev": 0.8
+      },
+      "mask": {
+        "kind": "linear",
+        "from": [
+          0,
+          0.5
+        ],
+        "to": [
+          1,
+          0.5
+        ]
+      }
+    },
+    {
+      "filter": "vibrance",
+      "params": {
+        "amount": 0.4
+      },
+      "mask": {
+        "kind": "radial",
+        "center": [
+          0.5,
+          0.5
+        ],
+        "radius": [
+          0.4,
+          0.3
+        ],
+        "feather": 0.5,
+        "opacity": 0.8
+      }
+    }
+  ]
+}

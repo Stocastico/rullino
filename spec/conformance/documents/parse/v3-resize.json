@@ -1,0 +1,26 @@
+{
+  "version": 3,
+  "inputs": {
+    "main": {}
+  },
+  "nodes": [
+    {
+      "id": "small",
+      "kind": "resize",
+      "from": "main",
+      "longSide": 1600
+    },
+    {
+      "id": "sharp",
+      "from": "small",
+      "steps": [
+        {
+          "filter": "unsharpMask",
+          "params": {
+            "amount": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "steps": [
+    {
+      "filter": "applyLut",
+      "params": {
+        "look": {
+          "ref": "look:warm"
+        },
+        "intensity": 0.8
+      }
+    },
+    {
+      "filter": "whiteBalance",
+      "params": {
+        "temperature": 0.1
+      }
+    }
+  ]
+}

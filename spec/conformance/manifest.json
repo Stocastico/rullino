@@ -1,0 +1,207 @@
+{
+  "specification": "rullino edit document, versions 1 to 3 (draft)",
+  "about": "See README.md. Pixel values are sRGB-encoded bytes, straight alpha. The 'tolerance' of a render case bounds |result - reference| <= abs + rel * |reference| per channel on values in [0, 1] (the reference is a 16-bit PNG).",
+  "inputs": {
+    "ramp": {
+      "width": 16,
+      "height": 12,
+      "pattern": "r = round(255 * x / (w - 1)); g = round(255 * y / (h - 1)); b = round(255 * (x + y) / (w + h - 2)); a = 255"
+    },
+    "ramp-inverse": {
+      "width": 16,
+      "height": 12,
+      "pattern": "255 minus each colour channel of ramp; a = 255"
+    },
+    "checker": {
+      "width": 16,
+      "height": 12,
+      "pattern": "cells of 4 x 4 pixels, (floor(x / 4) + floor(y / 4)) even: (230, 60, 40), odd: (30, 90, 200); a = 255"
+    }
+  },
+  "parse": [
+    {
+      "id": "v1-chain",
+      "document": "documents/parse/v1-chain.json",
+      "result": "valid"
+    },
+    {
+      "id": "v2-masks-geometry-output",
+      "document": "documents/parse/v2-masks-geometry-output.json",
+      "result": "valid"
+    },
+    {
+      "id": "v3-nodes-in-any-order",
+      "document": "documents/parse/v3-nodes-in-any-order.json",
+      "result": "valid"
+    },
+    {
+      "id": "v3-resize",
+      "document": "documents/parse/v3-resize.json",
+      "result": "valid"
+    },
+    {
+      "id": "out-of-range-numbers-are-clamped",
+      "document": "documents/parse/out-of-range-numbers-are-clamped.json",
+      "result": "valid"
+    },
+    {
+      "id": "invalid-unknown-filter",
+      "document": "documents/parse/invalid-unknown-filter.json",
+      "result": "invalid",
+      "error": "unknown filter \"exposur\""
+    },
+    {
+      "id": "invalid-unknown-parameter",
+      "document": "documents/parse/invalid-unknown-parameter.json",
+      "result": "invalid",
+      "error": "unknown parameter \"stops\""
+    },
+    {
+      "id": "invalid-parameter-type",
+      "document": "documents/parse/invalid-parameter-type.json",
+      "result": "invalid",
+      "error": "invalid value \"big\""
+    },
+    {
+      "id": "invalid-mask-radius",
+      "document": "documents/parse/invalid-mask-radius.json",
+      "result": "invalid",
+      "error": "radius must be > 0"
+    },
+    {
+      "id": "invalid-crop",
+      "document": "documents/parse/invalid-crop.json",
+      "result": "invalid",
+      "error": "crop must be a non-empty rectangle inside"
+    },
+    {
+      "id": "invalid-resize-without-size",
+      "document": "documents/parse/invalid-resize-without-size.json",
+      "result": "invalid",
+      "error": "needs longSide or scale"
+    },
+    {
+      "id": "invalid-cycle",
+      "document": "documents/parse/invalid-cycle.json",
+      "result": "invalid",
+      "error": "cycle"
+    },
+    {
+      "id": "invalid-unknown-source",
+      "document": "documents/parse/invalid-unknown-source.json",
+      "result": "invalid",
+      "error": "ghost"
+    },
+    {
+      "id": "invalid-unknown-output-key",
+      "document": "documents/parse/invalid-unknown-output-key.json",
+      "result": "invalid",
+      "error": "formt"
+    },
+    {
+      "id": "invalid-version",
+      "document": "documents/parse/invalid-version.json",
+      "result": "invalid",
+      "error": "version"
+    }
+  ],
+  "render": [
+    {
+      "id": "adjust",
+      "document": "documents/render/adjust.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/adjust.png",
+      "tolerance": {
+        "abs": 0.002,
+        "rel": 0.002
+      }
+    },
+    {
+      "id": "curves-levels",
+      "document": "documents/render/curves-levels.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/curves-levels.png",
+      "tolerance": {
+        "abs": 0.002,
+        "rel": 0.002
+      }
+    },
+    {
+      "id": "masked-step",
+      "document": "documents/render/masked-step.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/masked-step.png",
+      "tolerance": {
+        "abs": 0.003,
+        "rel": 0.003
+      }
+    },
+    {
+      "id": "neighbourhood",
+      "document": "documents/render/neighbourhood.json",
+      "inputs": {
+        "main": "checker"
+      },
+      "reference": "references/neighbourhood.png",
+      "tolerance": {
+        "abs": 0.004,
+        "rel": 0.004
+      }
+    },
+    {
+      "id": "geometry",
+      "document": "documents/render/geometry.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/geometry.png",
+      "tolerance": {
+        "abs": 0.004,
+        "rel": 0.004
+      }
+    },
+    {
+      "id": "look",
+      "document": "documents/render/look.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/look.png",
+      "tolerance": {
+        "abs": 0.003,
+        "rel": 0.003
+      }
+    },
+    {
+      "id": "v3-mix",
+      "document": "documents/render/v3-mix.json",
+      "inputs": {
+        "a": "ramp",
+        "b": "ramp-inverse"
+      },
+      "reference": "references/v3-mix.png",
+      "tolerance": {
+        "abs": 0.002,
+        "rel": 0.002
+      }
+    },
+    {
+      "id": "v3-resize-then-adjust",
+      "document": "documents/render/v3-resize-then-adjust.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/v3-resize-then-adjust.png",
+      "tolerance": {
+        "abs": 0.003,
+        "rel": 0.003
+      }
+    }
+  ]
+}

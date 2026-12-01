@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "inputs": {
+    "a": {},
+    "b": {}
+  },
+  "nodes": [
+    {
+      "id": "out",
+      "kind": "mix",
+      "from": [
+        "a",
+        "b"
+      ],
+      "amount": 0.25
+    }
+  ]
+}

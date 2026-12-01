@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "steps": [
+    {
+      "filter": "exposure",
+      "params": {
+        "ev": 99
+      }
+    }
+  ]
+}
