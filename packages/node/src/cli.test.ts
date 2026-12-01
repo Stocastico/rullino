@@ -165,6 +165,42 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     expect(await readdir(dir)).not.toContain('out');
   });
 
+  describe('import', () => {
+    const preset = (attrs: string) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attrs}><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Moody Teal</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>`;
+
+    it('writes the preset as an edit document that validates and renders, and prints what was approximated or dropped', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'moody.xmp'), preset('crs:Exposure2012="+0.50" crs:Contrast2012="+20" crs:Texture="+30"'));
+      const r = await run(['import', join(dir, 'moody.xmp'), '-o', join(dir, 'looks')]);
+      expect(r.code).toBe(0);
+      const target = join(dir, 'looks', 'moody.json');
+      expect(r.out).toContain(`${join(dir, 'moody.xmp')} (Moody Teal) -> ${target}: 1 mapped, 1 approximated, 1 dropped`);
+      expect(r.out).toMatch(/dropped\s+Texture \(\+30\): no texture filter/);
+      expect(r.out).toMatch(/approximated\s+Contrast2012 \(\+20\)/);
+      expect(await run(['validate', target])).toMatchObject({ code: 0 });
+      const out = join(dir, 'out');
+      expect((await run(['render', '--edit', target, join(dir, 'in', 'a.png'), '-o', out])).code).toBe(0);
+    });
+
+    it('imports several presets, names files after the preset file, refuses to overwrite one and reports a bad file once it is done with the others', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'a.xmp'), preset('crs:Saturation="-20"'));
+      await writeFile(join(dir, 'bad.xmp'), 'not xmp');
+      await writeFile(join(dir, 'c.xmp'), preset('crs:Vibrance="+10"'));
+      const r = await run(['import', join(dir, 'a.xmp'), join(dir, 'bad.xmp'), join(dir, 'c.xmp'), '-o', join(dir, 'o')]);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/bad\.xmp: not a Lightroom preset/);
+      expect((await readdir(join(dir, 'o'))).sort()).toEqual(['a.json', 'c.json']);
+      const again = await run(['import', join(dir, 'a.xmp'), '-o', join(dir, 'o')]);
+      expect(again.code).toBe(1);
+      expect(again.err).toMatch(/already exists/);
+    });
+
+    it('needs a file', async () => {
+      expect(await run(['import'])).toMatchObject({ code: 2, err: expect.stringMatching(/give at least one preset/) });
+    });
+  });
+
   describe('validate', () => {
     const doc = (d: unknown) => JSON.stringify(d);
 

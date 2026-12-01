@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { detectFormat, readExif, readIptc, readMetadata, readXmpEdit } from '@rullino/codecs';
 import { parseEdit } from '@rullino/core';
 import { filters } from '@rullino/filters';
-import { lookEdit, looks, resolveLookLut } from '@rullino/presets';
+import { importLightroomPreset, lookEdit, looks, resolveLookLut } from '@rullino/presets';
 import { createRenderer } from './renderer';
 
 /** Where the CLI writes: injected so tests read what a user would see. */
@@ -18,6 +18,7 @@ const USAGE = `rullino: render an edit document onto photos (the server half of 
 usage:
   rullino render (--edit <edit.json> | --look <id>) <photo or folder>... [options]
   rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid)
+  rullino import <preset.xmp>...     convert Lightroom / Camera Raw presets to edit documents (-o folder), listing what was approximated or dropped
   rullino looks                      list the built-in looks
   rullino info <photo>               what a photo carries: camera, date, GPS, profiles, and the edit it was rendered with
 
@@ -74,6 +75,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     if (command === 'info') return await info(inputs, io);
     if (command === 'validate') return await validate(inputs, io);
+    if (command === 'import') return await importPresets(inputs, values.out ?? DEFAULT_OUT, io);
     if (command !== 'render') throw new UsageError(`unknown command "${command}"`);
     return await render(values, inputs, io);
   } catch (e) {
@@ -91,6 +93,43 @@ function number(name: string, text: string | undefined, min: number, max: number
   const n = Number(text);
   if (!Number.isFinite(n) || n < min || n > max) throw new UsageError(`--${name} must be a number from ${min} to ${max}, got "${text}"`);
   return n;
+}
+
+const DEFAULT_OUT = './rullino-out';
+
+/** `rullino import <preset.xmp>...`: each preset becomes `<name>.json` in the output folder; what could not be mapped exactly is listed. */
+async function importPresets(files: string[], outDir: string, io: CliIo): Promise<number> {
+  if (files.length === 0) throw new UsageError('give at least one preset: rullino import <preset.xmp>... [-o folder]');
+  let failed = 0;
+  await mkdir(outDir, { recursive: true });
+  for (const file of files) {
+    try {
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch (e) {
+        throw new Error(`cannot read the file (${(e as Error).message})`);
+      }
+      const result = importLightroomPreset(text);
+      const target = join(outDir, `${basename(file, extname(file))}.json`);
+      try {
+        await writeFile(target, JSON.stringify(result.edit, null, 2) + '\n', { flag: 'wx' });
+      } catch (e) {
+        if ((e as { code?: string }).code === 'EEXIST') throw new Error(`${target} already exists: pick another folder with -o`);
+        throw e;
+      }
+      const count = (status: string) => result.report.filter((i) => i.status === status).length;
+      io.out(`${file}${result.name !== undefined ? ` (${result.name})` : ''} -> ${target}: ${count('mapped')} mapped, ${count('approximated')} approximated, ${count('dropped')} dropped`);
+      for (const i of result.report) {
+        if (i.status === 'mapped') continue;
+        io.out(`  ${i.status.padEnd(12)} ${i.setting}${i.value !== '' ? ` (${i.value})` : ''}${i.to !== undefined ? ` -> ${i.to}` : ''}${i.note !== undefined ? `: ${i.note}` : ''}`);
+      }
+    } catch (e) {
+      failed++;
+      io.err(`${file}: ${(e as Error).message}`);
+    }
+  }
+  return failed === 0 ? 0 : 1;
 }
 
 /** `rullino validate <edit.json>...`: parses each document as `render` would, with the built-in filters and looks, and reads no photo. */
@@ -174,7 +213,7 @@ async function render(values: ReturnType<typeof parse>['values'], inputs: string
   }
   if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
 
-  const outDir = values.out ?? 'rullino-out';
+  const outDir = values.out ?? DEFAULT_OUT;
   const renderer = await createRenderer({ backend, threads, onWarning: (m) => io.err(`rullino: ${m}`) });
   try {
     io.out(`Rendering on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : `the CPU${renderer.reason ? ` (${renderer.reason})` : ''}`}`);
