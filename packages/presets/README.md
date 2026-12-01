@@ -48,6 +48,19 @@ export async function withLook(image: LinearImage): Promise<LinearImage> {
 
 Pass `lutRef: lookLutRef` to `serializeChain` to save your own chains that use looks.
 
+## Lightroom presets
+
+`importLightroomPreset(xmpText)` reads a Lightroom / Camera Raw preset (`.xmp`) into chain steps, an edit document and a report that lists each setting as **mapped**, **approximated** or **dropped** (Adobe's rendering is not public, so it is an approximation, and the report says where). See [Lightroom presets, curves and LUTs](https://github.com/Stocastico/rullino/blob/main/docs/guides/lightroom-presets-and-luts.md); `npx rullino import preset.xmp` and the [tools page](https://stefanomasneri.com/rullino/tools/lightroom/) do it without code.
+
+```ts
+import { importLightroomPreset } from '@rullino/presets';
+
+export const convert = (xmp: string) => {
+  const { name, edit, report } = importLightroomPreset(xmp);
+  return { name, edit, dropped: report.filter((item) => item.status === 'dropped').map((item) => item.setting) };
+};
+```
+
 ## License
 
 MIT.

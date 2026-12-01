@@ -1,10 +1,11 @@
 /** The four curves of the `curves` filter, as `.acv` files hold them. */
-export interface AcvCurves {
+// A type alias, not an interface: it has to be usable as a step's `params` record.
+export type AcvCurves = {
   readonly rgb: [number, number][];
   readonly red: [number, number][];
   readonly green: [number, number][];
   readonly blue: [number, number][];
-}
+};
 
 const CHANNELS = ['rgb', 'red', 'green', 'blue'] as const;
 
