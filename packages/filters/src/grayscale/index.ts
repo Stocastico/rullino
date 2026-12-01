@@ -1,4 +1,4 @@
-import { defineFilter, luminance } from '@rullino/core';
+import { createImage, defineFilter, luminance } from '@rullino/core';
 
 const mix = (x: number, y: number, t: number) => x + (y - x) * t;
 
@@ -37,6 +37,22 @@ fn apply(c: vec4f, p: Params) -> vec4f {
   pixel: ([r, g, b, a], { method, amount }) => {
     const y = method === 'luminance' ? luminance(r, g, b) : method === 'average' ? (r + g + b) / 3 : Math.max(r, g, b);
     return [mix(r, y, amount), mix(g, y, amount), mix(b, y, amount), a];
+  },
+  fast: (src, { method, amount }) => {
+    const s = src.data;
+    const out = createImage(src.width, src.height);
+    const d = out.data;
+    for (let i = 0; i < s.length; i += 4) {
+      const r = s[i]!;
+      const g = s[i + 1]!;
+      const b = s[i + 2]!;
+      const y = method === 'luminance' ? luminance(r, g, b) : method === 'average' ? (r + g + b) / 3 : Math.max(r, g, b);
+      d[i] = mix(r, y, amount);
+      d[i + 1] = mix(g, y, amount);
+      d[i + 2] = mix(b, y, amount);
+      d[i + 3] = s[i + 3]!;
+    }
+    return out;
   },
   tolerance: { abs: 1e-6, rel: 2 ** -10 },
 });

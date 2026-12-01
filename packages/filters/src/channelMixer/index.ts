@@ -1,4 +1,4 @@
-import { defineFilter } from '@rullino/core';
+import { createImage, defineFilter } from '@rullino/core';
 
 const mix = (group: string, label: string, def: number) => ({ type: 'float', min: -2, max: 2, step: 0.01, default: def, label, group, description: `How much of the input ${label.slice(5)} goes into the ${group.toLowerCase()}.` }) as const;
 
@@ -36,5 +36,20 @@ fn apply(c: vec4f, p: Params) -> vec4f {
   );
 }`,
   pixel: ([r, g, b, a], p) => [p.rr * r + p.rg * g + p.rb * b, p.gr * r + p.gg * g + p.gb * b, p.br * r + p.bg * g + p.bb * b, a],
+  fast: (src, p) => {
+    const s = src.data;
+    const out = createImage(src.width, src.height);
+    const d = out.data;
+    for (let i = 0; i < s.length; i += 4) {
+      const r = s[i]!;
+      const g = s[i + 1]!;
+      const b = s[i + 2]!;
+      d[i] = p.rr * r + p.rg * g + p.rb * b;
+      d[i + 1] = p.gr * r + p.gg * g + p.gb * b;
+      d[i + 2] = p.br * r + p.bg * g + p.bb * b;
+      d[i + 3] = s[i + 3]!;
+    }
+    return out;
+  },
   tolerance: { abs: 1e-3, rel: 2e-3 },
 });

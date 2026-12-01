@@ -1,4 +1,5 @@
 import { defineFilter } from '@rullino/core';
+import { mapChannels } from '../fast';
 
 const pow = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 
@@ -22,6 +23,11 @@ fn apply(c: vec4f, p: Params) -> vec4f {
   pixel: ([r, g, b, a], p) => {
     const e = 1 / p.gamma;
     return [pow(r, e), pow(g, e), pow(b, e), a];
+  },
+  fast: (src, p) => {
+    const e = 1 / p.gamma;
+    const f = (v: number) => pow(v, e);
+    return mapChannels(src, f, f, f);
   },
   tolerance: { abs: 1e-4, rel: 2e-3 },
 });

@@ -1,4 +1,5 @@
 import { defineFilter, linearToSrgb, srgbToLinear } from '@rullino/core';
+import { mapChannels, toLinear, toSrgb } from '../fast';
 
 const inv = (x: number) => srgbToLinear(1 - Math.min(1, Math.max(0, linearToSrgb(x))));
 
@@ -20,5 +21,9 @@ fn apply(c: vec4f, p: Params) -> vec4f {
   return vec4f(rl_srgb_to_linear(1.0 - clamp(rl_linear_to_srgb(c.rgb), vec3f(0.0), vec3f(1.0))), c.a);
 }`,
   pixel: ([r, g, b, a]) => [inv(r), inv(g), inv(b), a],
+  fast: (src) => {
+    const f = (v: number) => toLinear(1 - Math.min(1, Math.max(0, toSrgb(v))));
+    return mapChannels(src, f, f, f);
+  },
   tolerance: { abs: 1e-4, rel: 2e-3 },
 });
