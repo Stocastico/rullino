@@ -1,4 +1,5 @@
 import type { Filter } from '@rullino/core';
+export { parseAcv, type AcvCurves } from './curves/acv';
 export { autoAdjust, type AutoAdjustment } from './auto';
 import { adaptiveThreshold } from './adaptiveThreshold';
 import { ascii } from './ascii';
