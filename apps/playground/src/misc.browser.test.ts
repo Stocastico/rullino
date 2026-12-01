@@ -14,6 +14,16 @@ describe('readLutFile', () => {
     expect(describeLut({ ...lut, title: undefined } as never)).toBe('Untitled · 2³');
   });
 
+  it('reads a .3dl file (red slowest), naming it after the file', async () => {
+    // Size 2, 10 bits, a red <-> blue swap: the entry order of .3dl has blue fastest.
+    const rows = [];
+    for (let r = 0; r < 2; r++) for (let g = 0; g < 2; g++) for (let b = 0; b < 2; b++) rows.push(`${b * 1023} ${g * 1023} ${r * 1023}`);
+    const lut = await readLutFile(new File([`0 1023\n${rows.join('\n')}\n`], 'swap.3DL'));
+    expect([lut.size, lut.title]).toEqual([2, 'swap']);
+    // Node (r=1, g=0, b=0) is data index 1: it must hold blue = 1.
+    expect(Array.from(lut.data.subarray(3, 6))).toEqual([0, 0, 1]);
+  });
+
   it('reads a HaldCLUT image', async () => {
     // Level 2: a 8x8 image holding a 4³ identity LUT.
     const canvas = new OffscreenCanvas(8, 8);

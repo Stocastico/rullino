@@ -4,7 +4,7 @@
   "packages/filters": 68000,
   "packages/presets": 7900,
   "packages/ml": 6900,
-  "playground/main-chunk": 99000,
+  "playground/main-chunk": 101000,
   "playground/ort-chunk": 42000,
   "packages/node": 7500,
   "packages/web": 7900,

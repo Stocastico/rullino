@@ -166,7 +166,7 @@ export function renderControls<S extends ParamSchema>(
         break;
       }
       case 'lut': {
-        const input = el('input', { type: 'file', name: key, id: `param-${key}`, accept: '.cube,image/png,image/*' });
+        const input = el('input', { type: 'file', name: key, id: `param-${key}`, accept: '.cube,.3dl,image/png,image/*' });
         const info = el('span', { className: 'lut-info' });
         input.addEventListener('change', async () => {
           const file = input.files?.[0];
