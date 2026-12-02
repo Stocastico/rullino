@@ -23,6 +23,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 - **filters**: fast CPU paths for *Gamma*, *White balance*, *Grayscale* and *Channel mixer* (#127): two to three times faster than the reference at 1024×768, held to it by the same tests.
 
 ### Changed
+- **API audit, first pass** (#200, [notes](docs/design/api-audit.md)): `blendMasked` and `validateMask` (core) and `DEPTH_SIDE` (ml) moved from the package roots to `./internal` (unstable, outside semver); nothing else in the repository used them.
 - `render` reads PNG, JPEG and TIFF files with `@rullino/codecs` instead of the browser's or sharp's decoder (other formats keep them): a wide-gamut file keeps its colours instead of being clipped to sRGB on the way in, and 16-bit input keeps its precision. A file the codecs refuse falls back to the old decoder.
 - **codecs** is faster at 12 MP (#232): PNG decoding 576 → 260 ms in Node (about the browser's own speed in Chromium), 16-bit TIFF 1029 → 458 ms, JPEG decoding 414 → 301 ms, JPEG encoding 620 → 525 ms. The output is unchanged byte for byte.
 - `render` in `@rullino/web` and `@rullino/node` now writes metadata into what it exports (it wrote none): the source file's, kept by default, and the edit document. Set `output.metadata: "strip"` and `output.embedEdit: false` in the document for the previous output. `apply` and `pixels` are unchanged.
