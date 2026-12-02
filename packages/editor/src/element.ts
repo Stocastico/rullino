@@ -288,3 +288,9 @@ export interface RullinoEditor extends HTMLElement {
   whenRendered(): Promise<void>;
   addStep(filter: string): void;
 }
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'rullino-editor': RullinoEditor;
+  }
+}
