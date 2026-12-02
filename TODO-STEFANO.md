@@ -2,11 +2,28 @@
 
 Things only the maintainer can do before going public. Delete the file when it is empty (it is a working list, not documentation). Written 4 Nov 2026; the plan behind it is "Before going public" in [PLAN.md](./PLAN.md).
 
+## Domani, sulla tua macchina (2 Dec 2026)
+
+Tutto in `main` (PR #244 e #246 unite): non c'è più nulla da fare con il branch di Claude. In ordine, quello che richiede il tuo computer:
+
+1. [ ] `git pull` su `main`, poi `pnpm install && pnpm typecheck && pnpm test:all` (un controllo che la tua macchina vede lo stesso verde della CI; su Windows lo script di test usa Chrome installato).
+2. [ ] **Placeholder npm di `@rullino/codecs`** (obbligatorio prima della 0.9): in una cartella vuota crea `package.json` con `{ "name": "@rullino/codecs", "version": "0.0.0", "description": "placeholder" }`, poi `npm publish --access public`; su npmjs.com → pacchetto → Settings → Trusted Publisher → GitHub Actions: utente `Stocastico`, repo `rullino`, workflow `release.yml`, nessun environment; infine `npm deprecate @rullino/codecs@0.0.0 "placeholder"`. (Per `@rullino/editor`, solo se decidi di pubblicarlo: stessi passi con quel nome.)
+3. [ ] **Release 0.9.0**, solo dopo il punto 2: chiedi a Claude la sezione `## [0.9.0]` del CHANGELOG, poi `node scripts/set-version.mjs 0.9.0`, PR, merge, `git tag v0.9.0 origin/main && git push origin v0.9.0`. Poi, in una cartella pulita: `npm init -y && npm i @rullino/web` e prova lo snippet di getting-started; `npx rullino validate` e `npx rullino import --help` dal pacchetto pubblicato.
+4. [ ] **Wiki**: crea la prima pagina dal sito (Wiki → Create the first page), poi `node scripts/publish-wiki.mjs --dry-run` e `node scripts/publish-wiki.mjs`.
+5. [ ] **Licenza CC BY 4.0 della specifica**: scarica https://creativecommons.org/licenses/by/4.0/legalcode.txt e salvalo come `spec/LICENSE-CC-BY-4.0.txt` (commit + PR; il testo legale non va scritto a memoria).
+6. [ ] **Hardware check** (nessuna installazione, solo browser; già fatti: M1 Chrome/Safari, iPhone, Android, RTX 40 Chrome e Firefox, Mac Intel 2016 con Firefox): apri https://stefanomasneri.com/rullino/check/ su Firefox (M1), sul Mac Intel vecchio (Safari e Chrome) e su un portatile Windows con GPU Intel o AMD; premi i tre pulsanti, copia il report, incollalo su #209 con nome della macchina e versione di macOS/Windows.
+7. [ ] **Calibrazione Lightroom** (#198): con Lightroom, esporta 2-3 tuoi preset `.xmp` e per ciascuno un JPEG sRGB della stessa foto; poi `npx rullino import preset.xmp -o /tmp/p` e `npx rullino render --edit /tmp/p/preset.json foto.jpg -o /tmp/out`; manda a Claude preset + JPEG di Lightroom + il nostro output per far tarare le scale.
+8. [ ] **File Ultra HDR vero** da un telefono Android (Pixel/Samsung con Ultra HDR attivo): allegalo a #182. Poi `npx rullino info foto.jpg` per vedere cosa legge.
+9. [ ] **Pulizia GitHub** (dal browser, 10 minuti): cancella il branch `claude/api-audit` (rimasto da un errore, il proxy di Claude non può cancellarlo); chiudi #202, #203, #96 (e #100 se resta quieto); abilita Discussions; crea le milestone; fissa #165.
+10. [ ] **Leggi** `STABILITY.md` (bozza della politica 1.0, #200) e `docs/design/api-audit.md`: accetta, cambia o scarta; decidi se pubblicare `@rullino/editor`.
+
+Il resto di questo file (sotto) è l'elenco completo; questo blocco è la parte che serve la tua macchina.
+
 ## Start here (updated 1 Dec 2026)
 
 You fell a bit behind, so this is the short list in the order that matters. Details are in the sections below. Everything Claude could do without you is in the branch `claude/relaxed-rubin-vy6qzn` (see "What is new" at the end of this block).
 
-1. **Merge the work** of the branch `claude/relaxed-rubin-vy6qzn` into `main` (Claude did not open a PR: ask for one, or open it yourself; the repository's rule is one PR per issue, but this branch holds several small ones: `.3dl`, `.acv`, Lightroom import, CLI `import` / `lut`, the tools page, `spec/`, the fast paths, docs. Splitting it is possible if you prefer).
+1. [x] ~~Merge the work of the branch~~ (done 1–2 Dec: PR #244 and #246; the rest of this item is history): `claude/relaxed-rubin-vy6qzn` into `main` (Claude did not open a PR: ask for one, or open it yourself; the repository's rule is one PR per issue, but this branch holds several small ones: `.3dl`, `.acv`, Lightroom import, CLI `import` / `lut`, the tools page, `spec/`, the fast paths, docs. Splitting it is possible if you prefer).
 2. **Before the 0.9 release, the npm placeholder for `@rullino/codecs`** (section 0, the unticked box). Without it `@rullino/web` and `@rullino/node` cannot be installed, and the release workflow stops at the first package. 15 minutes on your machine.
 3. **Release 0.9.0** (when 1 is done and CI is green): `node scripts/set-version.mjs 0.9.0`, a `## [0.9.0]` section in CHANGELOG.md (Claude can write it: ask), merge, `git tag v0.9.0 origin/main && git push origin v0.9.0`. 0.9 holds codecs, metadata, colour management, HDR, short links, `rullino validate / import / lut`, the Lightroom import and the new tools page. Then do the npm checks of section 3 and 4 on the published packages.
 4. **GitHub settings** (sections 0 and 2): Discussions, milestones, label colours, pin #165, repository description / topics / social image. About 30 minutes, and they are what a visitor sees first.
@@ -49,8 +66,10 @@ The tolerances are verified on software GPUs and one RTX 40 (Windows, Chrome). N
 
 - [x] ~~**Mac M1**: Chrome, Safari~~ (15 Nov, within the real-GPU tolerances).
 - [ ] **Mac M1, Firefox** (needs a recent version for WebGPU; if the page says WebGPU is not available, that is the result: run the speed check anyway).
+- [~] **Mac Intel (2016), Firefox 159** (reported 2 Dec): no WebGPU, so the CPU backend; 2 logical cores, so one thread (the pool starts from 4 cores): CPU 1 MP 1.5 s, 12 MP 14 s. Still missing on that Mac: Safari and Chrome (do they have WebGPU?). Open question for Claude: would 2 threads help on 2 logical cores?
 - [ ] **Mac Intel (10 years old)**: Safari and Chrome. It may have no WebGPU at all (old macOS / old GPU): then the page says "WebGPU: NOT AVAILABLE", and that *is* the result; still press "Run the speed check" (the CPU numbers at 12 MP matter most here) and copy the report.
-- [ ] **Windows laptop**: Firefox, and Chrome if its GPU is not the RTX.
+- [x] ~~Windows, Firefox 160 on the RTX 40 machine~~ (reported 2 Dec; the Chrome report is the 12 Nov one already used): Firefox has WebGPU on Windows and gives the same parity numbers as Chrome (so `hardwareTolerance` covers it); edits are slower there (1 MP: ~100 ms against ~21 ms in Chrome; 12 MP: ~90–100 ms against ~50 ms), probably the readback, not measured. CPU 12 MP 2.6 s with 24 cores.
+- [ ] **A Windows laptop with another GPU vendor** (Intel or AMD), Chrome and Firefox: the only vendor not yet measured.
 - [x] ~~**iPhone**, Safari~~ (15 Nov: every filter within the software tolerances).
 - [x] ~~An **Android phone**, Chrome~~ (15 Nov, Arm Mali: every filter within the software tolerances).
 - [ ] **The playground itself** on each of the above (https://stefanomasneri.com/rullino/): load a sample, add 3 effects (a curve, a blur, a look), try Compare, Export. Is the status "On the GPU" or "On the CPU (reason)"? Anything black, slow or broken? A share link or the **Code** button's JSON goes with each problem.
