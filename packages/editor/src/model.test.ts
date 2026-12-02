@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addStep, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setParam, toDocument } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setParam, toDocument, toSteps } from './model';
 
 describe('controlsFor', () => {
   it('describes the schema params the UI can show: sliders, switches and menus, with labels and defaults', () => {
@@ -65,5 +65,17 @@ describe('the editor model', () => {
 
   it('refuses a graph the editor cannot show, by name', () => {
     expect(() => fromDocument({ version: 3, inputs: { a: {}, b: {} }, nodes: [{ id: 'o', kind: 'mix', from: ['a', 'b'] }] })).toThrow(/graph/);
+  });
+
+  it('lists the filters on offer, switches steps off and reads that back, and names a step that does not exist', () => {
+    expect(availableFilters().map((f) => f.id)).toContain('exposure');
+    let m = addStep(emptyModel(), 'invert');
+    const uid = m.steps[0]!.uid;
+    m = setEnabled(m, uid, false);
+    expect(toSteps(m)[0]).toMatchObject({ enabled: false });
+    expect(fromDocument(toDocument(m)).steps[0]!.enabled).toBe(false);
+    expect(() => setEnabled(m, 99, true)).toThrow(/no step 99/);
+    expect(setParam(addStep(emptyModel(), 'posterize'), 1, 'levels', 3.4).steps[0]!.params).toEqual({ levels: 3 }); // an int is rounded
+    expect(() => addStep(emptyModel(), 'nope')).toThrow(/unknown filter/);
   });
 });

@@ -83,4 +83,87 @@ describe('<rullino-editor>', () => {
     expect(el.shadowRoot!.querySelector('button[part~="export"]')!.textContent).toBe('Esporta');
     expect(el.shadowRoot!.querySelector('[aria-live]')).not.toBeNull();
   });
+
+  it('shows switches and menus too, and a change in either lands in the document and re-renders', async () => {
+    const el = await make();
+    el.document = { version: 2, steps: [{ filter: 'grayscale', params: {} }, { filter: 'adaptiveThreshold', params: {} }] };
+    await el.whenRendered();
+    const method = el.shadowRoot!.querySelector<HTMLSelectElement>('select[name=method]')!;
+    method.value = 'max';
+    method.dispatchEvent(new Event('change', { bubbles: true }));
+    const invert = el.shadowRoot!.querySelector<HTMLInputElement>('input[type=checkbox][name=invert]')!;
+    invert.checked = true;
+    invert.dispatchEvent(new Event('change', { bubbles: true }));
+    await el.whenRendered();
+    const steps = (el.document as { nodes: { steps: { filter: string; params: Record<string, unknown> }[] }[] }).nodes[0]!.steps;
+    expect(steps).toEqual([{ filter: 'grayscale', params: { method: 'max' } }, { filter: 'adaptiveThreshold', params: { invert: true } }]);
+  });
+
+  it('switches a step off, moves it, and keeps the order in the document', async () => {
+    const el = await make();
+    el.document = { version: 2, steps: [{ filter: 'exposure', params: {} }, { filter: 'invert', params: {} }] };
+    await el.whenRendered();
+    const checks = el.shadowRoot!.querySelectorAll<HTMLInputElement>('li[part~="step"] header input[type=checkbox]');
+    checks[0]!.checked = false;
+    checks[0]!.dispatchEvent(new Event('change', { bubbles: true }));
+    const down = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('button[part~="move"]');
+    down[1]!.click(); // first step: move down
+    const steps = (el.document as { nodes: { steps: { filter: string; enabled?: boolean }[] }[] }).nodes[0]!.steps;
+    expect(steps.map((s) => [s.filter, s.enabled])).toEqual([['invert', undefined], ['exposure', false]]);
+    el.shadowRoot!.querySelectorAll<HTMLButtonElement>('button[part~="move"]')[2]!.click(); // second step: move up again
+    expect((el.document as { nodes: { steps: { filter: string }[] }[] }).nodes[0]!.steps.map((s) => s.filter)).toEqual(['exposure', 'invert']);
+  });
+
+  it('takes a Blob or an ImageBitmap, and a large picture is previewed smaller while the export stays whole', async () => {
+    const el = document.createElement('rullino-editor') as RullinoEditor;
+    document.body.append(el);
+    const canvas = new OffscreenCanvas(2000, 500);
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#668';
+    g.fillRect(0, 0, 2000, 500);
+    el.image = await canvas.convertToBlob({ type: 'image/png' });
+    await el.whenRendered();
+    const c = el.shadowRoot!.querySelector<HTMLCanvasElement>('canvas[part~="preview"]')!;
+    expect([c.width, c.height]).toEqual([960, 240]);
+    const exported = new Promise<Blob>((res) => el.addEventListener('export', (e) => res((e as CustomEvent).detail.blob), { once: true }));
+    el.shadowRoot!.querySelector<HTMLButtonElement>('button[part~="export"]')!.click();
+    const bitmap = await createImageBitmap(await exported);
+    expect([bitmap.width, bitmap.height]).toEqual([2000, 500]);
+    el.image = await createImageBitmap(picture());
+    await el.whenRendered();
+    expect([c.width, c.height]).toEqual([40, 30]);
+  });
+
+  it('loads the picture named by the src attribute, and says so when it cannot', async () => {
+    const blob = await (async () => {
+      const c = new OffscreenCanvas(20, 10);
+      c.getContext('2d')!.fillRect(0, 0, 20, 10);
+      return c.convertToBlob({ type: 'image/png' });
+    })();
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement('rullino-editor') as RullinoEditor;
+    el.setAttribute('src', url);
+    document.body.append(el);
+    await el.whenRendered();
+    expect(el.shadowRoot!.querySelector<HTMLCanvasElement>('canvas[part~="preview"]')!.width).toBe(20);
+    const bad = document.createElement('rullino-editor') as RullinoEditor;
+    bad.setAttribute('src', 'data:text/plain,not an image');
+    document.body.append(bad);
+    await bad.whenRendered();
+    expect(bad.shadowRoot!.querySelector('[part~="status"]')!.textContent).toMatch(/Could not render/);
+  });
+
+  it('export does nothing without a picture, and addStep() from code is an edit like any other', async () => {
+    const el = document.createElement('rullino-editor') as RullinoEditor;
+    document.body.append(el);
+    let exports = 0;
+    el.addEventListener('export', () => exports++);
+    el.shadowRoot!.querySelector<HTMLButtonElement>('button[part~="export"]')!.click();
+    const changes: unknown[] = [];
+    el.addEventListener('change', (e) => changes.push((e as CustomEvent).detail.document));
+    el.addStep('contrast');
+    await el.whenRendered();
+    expect(exports).toBe(0);
+    expect(changes).toHaveLength(1);
+  });
 });
