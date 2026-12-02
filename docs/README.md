@@ -17,4 +17,4 @@
 
 **Design notes** (proposals argued before they were built): [tiled CPU execution](./design/tiled-cpu.md), [Filerobot](./design/filerobot.md), [API audit](./design/api-audit.md), [road to 1.0](./design/road-to-1.0.md) (the 0.8 → 1.0 platform roadmap, a proposal; tracking in [#165](https://github.com/Stocastico/rullino/issues/165)).
 
-The API reference is generated from the sources: <https://stefanomasneri.com/rullino/docs/>. Package READMEs: [core](../packages/core/README.md), [filters](../packages/filters/README.md), [presets](../packages/presets/README.md), [ml](../packages/ml/README.md), [node](../packages/node/README.md), [web](../packages/web/README.md), [konva](../packages/konva/README.md).
+The API reference is generated from the sources: <https://stefanomasneri.com/rullino/docs/>. Package READMEs: [editor](../packages/editor/README.md) (unpublished), [core](../packages/core/README.md), [filters](../packages/filters/README.md), [presets](../packages/presets/README.md), [ml](../packages/ml/README.md), [node](../packages/node/README.md), [web](../packages/web/README.md), [konva](../packages/konva/README.md).
