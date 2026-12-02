@@ -33,5 +33,5 @@ Not met today; each is checked by a test or a recorded measurement, not by a pro
 2. Performance and size budgets per package in CI (`size-budget.json`, `pnpm bench`), and a measured CPU path at 12 MP.
 3. Every decoder fuzzed (PNG, JPEG, TIFF, EXR, Radiance, the Ultra HDR container: done for the first three at least; see `*.property.test.ts`).
 4. The specification and its conformance suite complete for every node kind, parameter, mask kind and colour space ([#204](https://github.com/Stocastico/rullino/issues/204)).
-5. An API audit of every root before 1.0 ([#200](https://github.com/Stocastico/rullino/issues/200)): each export is something we want to keep for years; the rest moves to `./internal`. The 0.x audit of the first roots is in the Decisions table of CLAUDE.md ("Public API = the package root").
+5. An API audit of every root before 1.0 ([#200](https://github.com/Stocastico/rullino/issues/200)): each export is something we want to keep for years; the rest moves to `./internal`. First pass done on 2 Dec ([api-audit.md](./docs/design/api-audit.md): runtime exports counted, three moved; types and names still to do). The 0.x audit of the first roots is in the Decisions table of CLAUDE.md ("Public API = the package root").
 6. An accessibility audit of any editor UI we ship ([#195](https://github.com/Stocastico/rullino/issues/195)).

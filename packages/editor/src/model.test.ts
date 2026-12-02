@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setParam, toDocument, toSteps } from './model';
+
+describe('controlsFor', () => {
+  it('describes the schema params the UI can show: sliders, switches and menus, with labels and defaults', () => {
+    const c = controlsFor('grayscale');
+    expect(c.map((x) => [x.key, x.kind])).toEqual([['method', 'select'], ['amount', 'slider']]);
+    const amount = c.find((x) => x.key === 'amount')!;
+    expect(amount).toMatchObject({ min: 0, max: 1, default: 1, label: 'Amount' });
+    expect(c.find((x) => x.key === 'method')).toMatchObject({ options: expect.objectContaining({ luminance: expect.any(String) }), default: 'luminance' });
+  });
+
+  it('leaves out params it cannot draw yet (curves, kernels, LUTs, images, colours) and says so', () => {
+    expect(controlsFor('curves')).toEqual([]);
+    expect(controlsFor('exposure').map((x) => x.key)).toEqual(['ev']);
+  });
+
+  it('refuses an unknown filter', () => {
+    expect(() => controlsFor('nope')).toThrow(/unknown filter "nope"/);
+  });
+});
+
+describe('the editor model', () => {
+  it('adds, changes, moves and removes steps without touching the previous model', () => {
+    const a = emptyModel();
+    const b = addStep(addStep(a, 'exposure'), 'contrast');
+    expect(a.steps).toHaveLength(0);
+    expect(b.steps.map((s) => s.filter)).toEqual(['exposure', 'contrast']);
+    const c = setParam(b, b.steps[0]!.uid, 'ev', 0.7);
+    expect(b.steps[0]!.params).toEqual({});
+    expect(c.steps[0]!.params).toEqual({ ev: 0.7 });
+    const d = moveStep(c, c.steps[1]!.uid, -1);
+    expect(d.steps.map((s) => s.filter)).toEqual(['contrast', 'exposure']);
+    expect(moveStep(d, d.steps[0]!.uid, -1)).toBe(d); // already first: nothing changes
+    expect(removeStep(d, d.steps[0]!.uid).steps.map((s) => s.filter)).toEqual(['exposure']);
+  });
+
+  it('a param at its default is dropped, so documents stay short', () => {
+    const m = addStep(emptyModel(), 'exposure');
+    const set = setParam(m, m.steps[0]!.uid, 'ev', 0.5);
+    expect(setParam(set, set.steps[0]!.uid, 'ev', 0).steps[0]!.params).toEqual({});
+  });
+
+  it('rejects an unknown param and clamps a number to the schema range', () => {
+    const m = addStep(emptyModel(), 'exposure');
+    expect(() => setParam(m, m.steps[0]!.uid, 'stops', 1)).toThrow(/unknown parameter "stops"/);
+    expect(setParam(m, m.steps[0]!.uid, 'ev', 99).steps[0]!.params).toEqual({ ev: 5 });
+  });
+
+  it('round-trips through an edit document (version 3, one chain) and reads older ones', () => {
+    let m = addStep(emptyModel(), 'exposure');
+    m = setParam(m, m.steps[0]!.uid, 'ev', 0.3);
+    const doc = toDocument(m);
+    expect(doc).toMatchObject({ version: 3 });
+    expect(fromDocument(doc).steps.map((s) => [s.filter, s.params])).toEqual([['exposure', { ev: 0.3 }]]);
+    expect(fromDocument({ version: 2, steps: [{ filter: 'contrast', params: { amount: 0.2 } }] }).steps[0]).toMatchObject({ filter: 'contrast', params: { amount: 0.2 } });
+  });
+
+  it('keeps what the editor does not edit (geometry, output) when it reads a document and writes it back', () => {
+    const doc = { version: 2, steps: [{ filter: 'exposure', params: { ev: 0.1 } }], geometry: { rotate: 90, straighten: 0, crop: { x: 0, y: 0, width: 1, height: 1 } }, output: { format: 'jpeg', quality: 0.8 } };
+    const out = toDocument(fromDocument(doc)) as unknown as { nodes: { geometry: unknown }[]; output: unknown };
+    expect(out.nodes[0]!.geometry).toMatchObject({ rotate: 90 });
+    expect(out.output).toMatchObject({ format: 'jpeg', quality: 0.8 });
+  });
+
+  it('refuses a graph the editor cannot show, by name', () => {
+    expect(() => fromDocument({ version: 3, inputs: { a: {}, b: {} }, nodes: [{ id: 'o', kind: 'mix', from: ['a', 'b'] }] })).toThrow(/graph/);
+  });
+
+  it('lists the filters on offer, switches steps off and reads that back, and names a step that does not exist', () => {
+    expect(availableFilters().map((f) => f.id)).toContain('exposure');
+    let m = addStep(emptyModel(), 'invert');
+    const uid = m.steps[0]!.uid;
+    m = setEnabled(m, uid, false);
+    expect(toSteps(m)[0]).toMatchObject({ enabled: false });
+    expect(fromDocument(toDocument(m)).steps[0]!.enabled).toBe(false);
+    expect(() => setEnabled(m, 99, true)).toThrow(/no step 99/);
+    expect(setParam(addStep(emptyModel(), 'posterize'), 1, 'levels', 3.4).steps[0]!.params).toEqual({ levels: 3 }); // an int is rounded
+    expect(() => addStep(emptyModel(), 'nope')).toThrow(/unknown filter/);
+  });
+});
