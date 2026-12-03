@@ -1,0 +1,16 @@
+# Line ends are LF in the working tree on every OS: the docs tests, the generated reference snapshots and the
+# fixtures are compared byte for byte, and a Windows checkout with core.autocrlf would make them CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tif binary
+*.tiff binary
+*.exr binary
+*.hdr binary
+*.icc binary
+*.cmyk binary
+*.webp binary
+*.avif binary
+*.zip binary
+packages/codecs/test/pngsuite/PngSuite.README -text

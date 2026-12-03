@@ -10,6 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRenderer, type RendererOptions } from './renderer';
 import { resolveThreads } from './threads';
 
+/** A worker file that is not there: absolute (Windows refuses `file:///nowhere/...`: "File URL path must be absolute"), so the error is the worker's, not the URL's. */
+const MISSING_WORKER = pathToFileURL(join(tmpdir(), 'rullino-no-such-dir', 'worker.mjs'));
+
 // Worker threads run the worker script, which Node cannot load from TypeScript sources: build it
 // from them with Vite first, the way `pnpm bench:cpu` bundles its bench. The result must be the
 // single-threaded one bit for bit, so everything is compared with strict equality.
@@ -139,13 +142,13 @@ describe('threads: the result equals the single-threaded one, bit for bit', () =
 
 describe('threads: when they are used', () => {
   it('does not touch the workers for an image below the thresholds (the worker file need not exist)', async () => {
-    const r = await renderer({ threads: 3, pool: { workerUrl: new URL('file:///nowhere/worker.mjs') } }); // default thresholds: 2 MP / 0.5 MP
+    const r = await renderer({ threads: 3, pool: { workerUrl: MISSING_WORKER } }); // default thresholds: 2 MP / 0.5 MP
     const out = await r.apply(photo(64, 48), edits['blur and unsharp']);
     same(out, await (await renderer()).apply(photo(64, 48), edits['blur and unsharp']), 'small image');
   });
 
   it('uses them for the filters that need a statistic of the whole image too (two phases)', async () => {
-    const r = await renderer({ threads: 3, pool: { workerUrl: new URL('file:///nowhere/worker.mjs'), ...FORCE } });
+    const r = await renderer({ threads: 3, pool: { workerUrl: MISSING_WORKER, ...FORCE } });
     await expect(r.apply(photo(64, 48), doc([{ filter: equalize }]))).rejects.toThrow(/could not start the worker threads/);
   });
 });
@@ -198,7 +201,7 @@ describe('threads: failures', () => {
   };
 
   it('a worker file that is not there rejects the render with a message, and destroy still works', async () => {
-    const r = await renderer({ threads: 2, pool: { workerUrl: new URL('file:///nowhere/worker.mjs'), ...FORCE } });
+    const r = await renderer({ threads: 2, pool: { workerUrl: MISSING_WORKER, ...FORCE } });
     await expect(r.apply(photo(40, 30), edits['blur and unsharp'])).rejects.toThrow(/could not start the worker threads/);
     await expect(r.apply(photo(40, 30), edits['blur and unsharp'])).rejects.toThrow(/could not start the worker threads/); // tried afresh, not stuck
     expect(() => r.destroy()).not.toThrow();

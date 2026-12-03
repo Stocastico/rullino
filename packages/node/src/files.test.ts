@@ -15,7 +15,8 @@ async function halfTransparentPng() {
 
 const decode = (bytes: Uint8Array) => sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 
-describe('files through sharp', () => {
+// The first use of sharp loads its native module: on a cold machine (Windows, antivirus) that took longer than Vitest's 5 s.
+describe('files through sharp', { timeout: 60_000 }, () => {
   it('decodes a PNG file and encodes JPEG, flattened onto white, at the long side', async () => {
     const out = await renderer.render(await halfTransparentPng(), { version: 2, steps: [], output: { format: 'jpeg', quality: 0.9, longSide: 20 } });
     expect(out.format).toBe('jpeg');
