@@ -20,7 +20,7 @@ import { build, preview } from 'vite';
 import { launchOptions } from './browser-launch.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url)); // not .pathname: it breaks Windows paths
-const PACKAGES = ['core', 'filters', 'presets', 'ml', 'node', 'web', 'konva', 'codecs'];
+const PACKAGES = ['core', 'filters', 'presets', 'ml', 'node', 'web', 'konva', 'codecs', 'editor'];
 const version = JSON.parse(readFileSync(join(repo, 'packages/core/package.json'), 'utf8')).version;
 const failures = [];
 const check = (ok, msg) => ok || failures.push(msg);
@@ -77,7 +77,10 @@ import * as ml from '@rullino/ml';
 import * as mlInternal from '@rullino/ml/internal';
 import { createRenderer } from '@rullino/node';
 import * as codecs from '@rullino/codecs';
+import * as editor from '@rullino/editor';
 const out = {};
+// @rullino/editor from its tarball: the model runs in Node (the element itself needs a browser: defineRullinoEditor is only a function here).
+out.editor = typeof editor.defineRullinoEditor === 'function' && editor.toDocument(editor.addStep(editor.emptyModel(), 'exposure')).version === 3;
 // @rullino/codecs from its tarball: a JPEG and a 16-bit TIFF round trip, and decode() telling them apart.
 {
   const rgba = { width: 9, height: 7, data: Uint8Array.from({ length: 9 * 7 * 4 }, (_, i) => (i % 4 === 3 ? 255 : (i * 37) % 256)) };
