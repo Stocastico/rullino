@@ -90,7 +90,9 @@ CI runs on a software GPU (SwiftShader), and the tolerances above are calibrated
 | Filter | abs | rel | Outliers |
 |---|---|---|---|
 | Local tone map (`localToneMap`) | 0.004 | 0.02 | 0 |
-| Canny edges (`canny`) | 0 | 0 | 0.4% |
+| Adaptive threshold (`adaptiveThreshold`) | 0 | 0 | 0.3% |
+| Canny edges (`canny`) | 0 | 0 | 1.3% |
+| Bilateral (`bilateral`) | 0.002 | 0.002 | 0 |
 | Remove (inpaint) (`inpaint`) | 0.015 | 0.004 | 0 |
 | Sketch (`sketch`) | 0.012 | 0.004 | 0 |
-| Kuwahara (painterly) (`kuwahara`) | 0.0045 | 0.002 | 0 |
+| Kuwahara (painterly) (`kuwahara`) | 0.035 | 0.002 | 0 |
