@@ -85,10 +85,11 @@ For scale: one 8-bit step of sRGB output is about 0.0003 in linear light near bl
 
 ## On real GPUs
 
-CI runs on a software GPU (SwiftShader), and the tolerances above are calibrated on it. Real GPUs round float16 and evaluate `pow`, `exp` and division differently, and filters that iterate or amplify (diffusion, divisions, exponents) or decide on a threshold show it: these filters declare a looser tolerance, used by the parity tests only when the adapter is not a software one. Set from `pnpm report:parity` on an NVIDIA RTX 40 (Chrome, Windows, 30 Oct 2026) plus a margin, and confirmed on an Apple M1 (Chrome and Safari, both on Metal, 12 Nov 2026), whose largest differences are 70–80% of these limits, and on two phones, an iPhone (Safari, iOS 18.7) and an Android phone with an Arm Mali (Valhall) GPU (Chrome 157), both 15 Nov 2026, which stay within the software tolerances above for every filter; other GPUs may differ, and a report from yours is welcome (no install needed: the [hardware check](https://stefanomasneri.com/rullino/check/) page).
+CI runs on a software GPU (SwiftShader), and the tolerances above are calibrated on it. Real GPUs round float16 and evaluate `pow`, `exp` and division differently, and filters that iterate or amplify (diffusion, divisions, exponents) or decide on a threshold show it: these filters declare a looser tolerance, used by the parity tests only when the adapter is not a software one. Set from `pnpm report:parity` on an NVIDIA RTX 40 (Chrome, Windows, 30 Oct 2026; the local tone map again on 3 Dec) plus a margin, and confirmed on an Apple M1 (Chrome and Safari, both on Metal, 12 Nov 2026), whose largest differences are 70–80% of these limits, and on two phones, an iPhone (Safari, iOS 18.7) and an Android phone with an Arm Mali (Valhall) GPU (Chrome 157), both 15 Nov 2026, which stay within the software tolerances above for every filter; other GPUs may differ, and a report from yours is welcome (no install needed: the [hardware check](https://stefanomasneri.com/rullino/check/) page).
 
 | Filter | abs | rel | Outliers |
 |---|---|---|---|
+| Local tone map (`localToneMap`) | 0.004 | 0.02 | 0 |
 | Canny edges (`canny`) | 0 | 0 | 0.4% |
 | Remove (inpaint) (`inpaint`) | 0.015 | 0.004 | 0 |
 | Sketch (`sketch`) | 0.012 | 0.004 | 0 |

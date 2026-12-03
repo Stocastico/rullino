@@ -3,7 +3,7 @@
 // reference, case by case, and reports how far apart they are. Never fails on numbers.
 import { compareImages, decodeSrgb8, defaultParams, maskImage, readImage, runFilter, uploadImage, uploadSrgb8, type Filter, type GpuContext, type Tolerance } from '@rullino/core';
 import { filters } from '../src';
-import { parityCases, parityImages, parityMask } from '../src/test-utils';
+import { parityCases, parityImages, parityMask, wideImage } from '../src/test-utils';
 
 export interface Row {
   readonly group: string; // a filter id, or `8-bit sRGB decode`
@@ -82,7 +82,7 @@ export async function runParity(ctx: GpuContext, options: ParityOptions = {}): P
   for (const f of list) {
     await options.onProgress?.(done++, list.length, f.id);
     const mask = f.kind === 'multipass' && f.usesMask ? parityMask : undefined;
-    for (const [img, src] of Object.entries(parityImages))
+    for (const [img, src] of Object.entries({ ...parityImages, wide: wideImage() })) // the same images as parity.browser.test.ts
       for (const [name, params] of parityCases(f.params)) {
         const full = { ...defaultParams(f.params), ...params } as never;
         const out = await readImage(ctx, runFilter(ctx, f, uploadImage(ctx, src), full, mask));

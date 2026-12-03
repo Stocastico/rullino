@@ -61,6 +61,8 @@ fn run(xy: vec2i, p: Params) -> vec4f {
   },
   // Three f16 intermediates (the log, the two blur passes) and an exp() of their sum: measured 0.4% worst on the parity images (HDR values up to 1e3 included), allowed 0.6%.
   tolerance: { abs: 1e-3, rel: 6e-3 },
+  // RTX 40 (3 Dec 2026, pnpm report:parity): detail=3 amplifies exp / log differences, worst ratio 2.53 of the published tolerance, so 2.53 × 1.25 ≈ 3.2, rounded up.
+  hardwareTolerance: { abs: 4e-3, rel: 2e-2 },
 });
 
 const luminance = (d: Float32Array, i: number) => Math.max(0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!, 0);
