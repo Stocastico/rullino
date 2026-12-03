@@ -1,6 +1,6 @@
 # @rullino/editor
 
-> **Status: first slice (2 Dec 2026, #195), not published yet.** The element works and is tested in Chromium; masks, geometry, a film strip, compare and the audits listed below are still to come, and the package is not in the release lists until the maintainer decides to publish it.
+> **Status: first slice (#195), published with 0.9.0.** The element works and is tested in Chromium; masks, geometry, a film strip, compare and the audits listed below are still to come, so expect the API to change between 0.x versions.
 
 `<rullino-editor>`: a framework-free custom element that edits an image with a [rullino](https://github.com/Stocastico/rullino) edit document. An inspector generated from the filters' schemas, a live preview (WebGPU, or the CPU in a worker), and two events: `change` with the edit document, `export` with the encoded picture. The same document renders on the server with `@rullino/node`.
 
