@@ -131,4 +131,6 @@ fn run(xy: vec2i, p: Params) -> vec4f {
     return out;
   },
   tolerance: { abs: 1e-3, rel: 2e-3 },
+  // RTX 40 (3 Dec): 0.0037 on `wide` at sigmaRange 0.01 (abs needed 0.00142 at the same rel), plus a margin.
+  hardwareTolerance: { abs: 2e-3, rel: 2e-3 },
 });

@@ -180,6 +180,6 @@ fn run(xy: vec2i, p: Params) -> vec4f {
     return out;
   },
   tolerance: { abs: 2e-3, rel: 2e-3 },
-  // RTX 40: 0.0044 at radius 1.
-  hardwareTolerance: { abs: 4.5e-3, rel: 2e-3 },
+  // RTX 40: 0.0044 at radius 1 on noise; 0.030 on the `wide` image (HDR values above 1 amplify the f16 rounding of the variances, 3 Dec: abs needed 0.0279), plus a margin.
+  hardwareTolerance: { abs: 3.5e-2, rel: 2e-3 },
 });

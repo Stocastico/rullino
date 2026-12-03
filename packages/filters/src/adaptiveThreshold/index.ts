@@ -86,4 +86,6 @@ fn run(xy: vec2i, p: Params) -> vec4f {
     return out;
   },
   tolerance: { abs: 0, rel: 0, outliers: 0.002 },
+  // RTX 40 (3 Dec): 0.21% of the channels of the small `wide` image flip (9 of 4292), plus a margin.
+  hardwareTolerance: { abs: 0, rel: 0, outliers: 0.003 },
 });
