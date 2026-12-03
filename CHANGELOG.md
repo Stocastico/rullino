@@ -11,6 +11,12 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 
 ## [Unreleased]
 
+## [0.9.0]
+
+Pixels in, pixels out: the codecs package (PNG, JPEG, TIFF, OpenEXR, Radiance, Ultra HDR), metadata kept on export, colour management with wide-gamut input and output, HDR tone mapping and gain maps. Also in this release: interop with Lightroom presets, `.3dl` LUTs and Photoshop curves (`rullino import`, `rullino lut`, a tools page), the first conformance suite for the edit document, the first slice of `<rullino-editor>` (`@rullino/editor`, new) and the first pass of the API audit.
+
+**Before you upgrade**: `render` now reads PNG, JPEG and TIFF with `@rullino/codecs` and writes metadata (see *Changed*); two new packages are installed with `@rullino/web` and `@rullino/node` (`@rullino/codecs`) or on their own (`@rullino/editor`); `blendMasked`, `validateMask` (core) and `DEPTH_SIDE` (ml) moved to `./internal`. Documents written by 0.8 render as before, and the sRGB path is pinned bit for bit by a golden test.
+
 ### Added
 - **CLI**: `rullino validate <edit.json>...` checks edit documents without rendering anything (#201): `file: ok` or what is wrong with it (unknown filter or parameter, a wrong type, an unknown LUT, a file that is not JSON), every file is checked, exit code 1 if any is invalid, 2 without a file. Numbers outside a parameter's range are clamped, as `render` does, so they are not reported.
 - **codecs** (new package, `@rullino/codecs`, #179): image decoders and encoders in TypeScript with no dependencies, so a file decodes to the same pixels in every browser and in Node. `decodePng` (every colour type and bit depth, Adam7, tRNS, iCCP), `decodeJpeg` (baseline and progressive, any sampling, restarts, grey / YCbCr / RGB / CMYK / YCCK; a port of libjpeg-turbo's decoder that gives its bytes exactly), `encodeJpeg` (baseline, 4:4:4 / 4:2:2 / 4:2:0; libjpeg-turbo's file byte for byte for the same settings), `decodeTiff` and `encodeTiff` (strips and tiles, chunky and planar, none / LZW / Deflate / PackBits, predictors, 8 / 16-bit and 32-bit float, alpha, ICC), and `decode` / `detectFormat`, which take decoders you pass in for AVIF, HEIC, JPEG XL, WebP, GIF and BMP. Images come back as RGBA with straight alpha and the samples as stored (16-bit and float kept, `icc` alongside). Strict and bounded: malformed, truncated or too large files (`maxPixels`, checked before allocating) are a `CodecError`. Fuzzed in CI. `pnpm bench:codecs` compares it with sharp and the browser's decoder (see #232 below for the current numbers).
@@ -24,12 +30,14 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 - **filters**: fast CPU paths for *Gamma*, *White balance*, *Grayscale* and *Channel mixer* (#127): two to three times faster than the reference at 1024×768, held to it by the same tests.
 
 ### Changed
+- **Parity on real GPUs** ([table](docs/parity.md)): the RTX 40 report of 3 Dec (1087 cases, now including colours outside sRGB and above 1) set the looser limits used only on real GPUs for `localToneMap`, `kuwahara`, `canny`, `adaptiveThreshold` and `bilateral`; software tolerances are unchanged. Reports from an Apple M1 (Chrome, Safari), an iPhone, an Android phone (Arm Mali) and a 2016 Intel Mac (Firefox: no WebGPU, CPU backend) are in the repository's notes; no other filter needed a change.
 - **API audit, first pass** (#200, [notes](docs/design/api-audit.md)): `blendMasked` and `validateMask` (core) and `DEPTH_SIDE` (ml) moved from the package roots to `./internal` (unstable, outside semver); nothing else in the repository used them.
 - `render` reads PNG, JPEG and TIFF files with `@rullino/codecs` instead of the browser's or sharp's decoder (other formats keep them): a wide-gamut file keeps its colours instead of being clipped to sRGB on the way in, and 16-bit input keeps its precision. A file the codecs refuse falls back to the old decoder.
 - **codecs** is faster at 12 MP (#232): PNG decoding 576 → 260 ms in Node (about the browser's own speed in Chromium), 16-bit TIFF 1029 → 458 ms, JPEG decoding 414 → 301 ms, JPEG encoding 620 → 525 ms. The output is unchanged byte for byte.
 - `render` in `@rullino/web` and `@rullino/node` now writes metadata into what it exports (it wrote none): the source file's, kept by default, and the edit document. Set `output.metadata: "strip"` and `output.embedEdit: false` in the document for the previous output. `apply` and `pixels` are unchanged.
 
 ### Fixed
+- **tests**: three groups failed only on Windows (an absolute file URL for a missing worker, markdown checked out with CRLF line ends, the first use of sharp slower than Vitest's 5 s); `.gitattributes` now keeps LF line ends in every checkout.
 - **codecs**: a Node `Buffer` passed to the TIFF decoder with an uncompressed strip and the horizontal predictor was written into (Buffer's `slice` is a view); every entry point now works on a plain view of its input and never writes into it.
 - **core**: a mask's `feather` / `opacity` or a geometry's `straighten` / `crop` that is not a JSON number is now a `ParseError` (an object such as `{ "toString": {} }` threw a `TypeError`, found by the fuzz job). Numeric strings such as `"0.5"`, accepted by accident until now, are refused like any other non-number.
 

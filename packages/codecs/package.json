@@ -1,6 +1,6 @@
 {
   "name": "@rullino/codecs",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Image decoders and encoders for rullino in pure TypeScript: PNG, JPEG, TIFF, the same pixels in every runtime.",
   "keywords": [
     "png",
