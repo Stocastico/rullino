@@ -8,7 +8,7 @@ import { resolveLookLut } from './looks';
 
 // Every ```json block of the edit-document reference is a complete document: it must parse, and render.
 const doc = fileURLToPath(new URL('../../../docs/edit-document.md', import.meta.url));
-const text = readFileSync(doc, 'utf8');
+const text = readFileSync(doc, 'utf8').replace(/\r\n/g, '\n'); // a Windows checkout may have CRLF line ends
 const blocks = [...text.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map((m) => m[1]!);
 // Version 3 graphs (several inputs or nodes): ```json graph.
 const graphs = [...text.matchAll(/^```json graph\n([\s\S]*?)^```$/gm)].map((m) => m[1]!);
