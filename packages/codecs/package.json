@@ -44,7 +44,7 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "scripts": {
     "build": "node ../../scripts/fs.mjs rm dist && tsc -p tsconfig.build.json && node ../../scripts/fix-imports.mjs dist && node ../../scripts/fs.mjs cp ../../LICENSE LICENSE",
