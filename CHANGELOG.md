@@ -11,6 +11,10 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 
 ## [Unreleased]
 
+### Added
+- **CLI**: `rullino diff <a> <b> [--tolerance abs[,rel]]` compares two images in 8 bits, alpha included (a channel agrees when `|a - b| <= abs + rel * |b|` on a 0–1 scale): the parity check for anyone, with the count of pixels beyond the tolerance and the worst difference's place; exit code 1 when they differ (#199).
+- **CLI**: sidecars and `rullino watch` (#199). A photo's `<photo>.rullino.json` is its own edit document and wins over `--edit` / `--look` (without either, photos with no sidecar are skipped); `rullino watch <folder> -o <out>` renders the folder and then every photo that appears or changes, or whose sidecar does, until Ctrl+C.
+
 ## [0.9.0]
 
 Pixels in, pixels out: the codecs package (PNG, JPEG, TIFF, OpenEXR, Radiance, Ultra HDR), metadata kept on export, colour management with wide-gamut input and output, HDR tone mapping and gain maps. Also in this release: interop with Lightroom presets, `.3dl` LUTs and Photoshop curves (`rullino import`, `rullino lut`, a tools page), the first conformance suite for the edit document, the first slice of `<rullino-editor>` (`@rullino/editor`, new) and the first pass of the API audit.

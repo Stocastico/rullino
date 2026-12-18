@@ -327,6 +327,129 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('sidecars', () => {
+    it('renders a photo with its own <photo>.rullino.json, over --edit, and skips photos with neither', async () => {
+      const dir = await workspace();
+      // a.png has a sidecar that does nothing (an empty chain); b.png follows --edit (invert)
+      await writeFile(join(dir, 'in', 'a.png.rullino.json'), JSON.stringify({ version: 2, steps: [] }));
+      const r = await run(['render', '--edit', join(dir, 'edit.json'), join(dir, 'in'), '-o', join(dir, 'out'), '--backend', 'cpu']);
+      expect(r).toMatchObject({ code: 0, err: '' });
+      expect((await readdir(join(dir, 'out'))).sort()).toEqual(['a.png', 'b.png']);
+      const [red] = await pixel(join(dir, 'out', 'a.png'));
+      expect(Math.abs(red! - 200)).toBeLessThan(3); // not inverted: the sidecar won
+      const [blueRed] = await pixel(join(dir, 'out', 'b.png'));
+      expect(Math.abs(blueRed! - 245)).toBeLessThan(3); // inverted: 255 - 10
+    });
+
+    it('needs no --edit when the photos have sidecars; photos without one are skipped; none at all is a usage error', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'in', 'a.png.rullino.json'), JSON.stringify({ version: 2, steps: [{ filter: 'invert', params: {} }] }));
+      const r = await run(['render', join(dir, 'in'), '-o', join(dir, 'out'), '--backend', 'cpu']);
+      expect(r.code).toBe(0);
+      expect(r.out).toMatch(/b\.png: skipped/);
+      expect(await readdir(join(dir, 'out'))).toEqual(['a.png']);
+      const none = await run(['render', join(dir, 'in', 'b.png'), '-o', join(dir, 'o2')]);
+      expect(none).toMatchObject({ code: 2, err: expect.stringMatching(/sidecar/) });
+    });
+
+    it('reports a bad sidecar on its photo only and goes on', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'in', 'a.png.rullino.json'), JSON.stringify({ version: 2, steps: [{ filter: 'nope', params: {} }] }));
+      const r = await run(['render', '--edit', join(dir, 'edit.json'), join(dir, 'in'), '-o', join(dir, 'out'), '--backend', 'cpu']);
+      expect(r.code).toBe(1);
+      expect(r.err).toMatch(/a\.png: .*nope/);
+      expect(await readdir(join(dir, 'out'))).toEqual(['b.png']);
+    });
+  });
+
+  describe('watch', () => {
+    it('renders what is there, then a photo that appears and one whose sidecar changes, until stopped', async () => {
+      const dir = await workspace();
+      const out: string[] = [];
+      const stop = new AbortController();
+      const finished = runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`), signal: stop.signal });
+      const until = async (ok: () => boolean) => {
+        for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+        expect(ok(), out.join('\n')).toBe(true);
+      };
+      await until(() => out.some((l) => l.includes('b.png ->')));
+      await writeFile(join(dir, 'in', 'c.png'), await photo(1, 2, 3));
+      await until(() => out.some((l) => l.includes('c.png ->')));
+      await writeFile(join(dir, 'in', 'a.png.rullino.json'), JSON.stringify({ version: 2, steps: [] }));
+      await until(() => out.filter((l) => l.includes('a.png ->')).length >= 2);
+      const [red] = await pixel(join(dir, 'out', 'a.png'));
+      expect(Math.abs(red! - 200)).toBeLessThan(3);
+      stop.abort();
+      expect(await finished).toBe(0);
+      expect(out.join('\n')).not.toMatch(/ERR/);
+    });
+
+    it('ignores files that are not photos, and returns at once when already stopped', async () => {
+      const dir = await workspace();
+      const out: string[] = [];
+      const stop = new AbortController();
+      const finished = runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`), signal: stop.signal });
+      for (let i = 0; i < 300 && !out.some((l) => l.includes('b.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      await writeFile(join(dir, 'in', 'readme.txt'), 'x');
+      await writeFile(join(dir, 'in', 'd.png'), await photo(9, 9, 9));
+      for (let i = 0; i < 300 && !out.some((l) => l.includes('d.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      stop.abort();
+      expect(await finished).toBe(0);
+      expect(out.join('\n')).not.toMatch(/readme|ERR/);
+      const pre = AbortSignal.abort();
+      expect(await runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out2'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: () => {}, err: () => {}, signal: pre })).toBe(0);
+    });
+
+    it('refuses a missing folder, a file, and the output folder being the watched one', async () => {
+      const dir = await workspace();
+      expect((await run(['watch', join(dir, 'none'), '--edit', join(dir, 'edit.json')])).code).toBe(2);
+      expect((await run(['watch', join(dir, 'edit.json'), '--edit', join(dir, 'edit.json')])).code).toBe(2);
+      expect((await run(['watch', join(dir, 'in'), '-o', join(dir, 'in'), '--edit', join(dir, 'edit.json')])).code).toBe(2);
+      expect((await run(['watch'])).code).toBe(2);
+    });
+  });
+
+  describe('diff', () => {
+    it('says the images agree when every channel is within the tolerance, exit 0', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(100, 100, 100));
+      await writeFile(join(dir, 'y.png'), await photo(102, 100, 99));
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'x.png')])).toMatchObject({ code: 0, out: expect.stringMatching(/agree.*max 0\b/) });
+      const r = await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.01']);
+      expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/agree/) });
+      expect(r.out).toMatch(/max 2 levels/);
+      await writeFile(join(dir, 'z.png'), await photo(101, 100, 100));
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'z.png'), '--tolerance', '0.01'])).out).toMatch(/max 1 level of/);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'z.png')])).out).toMatch(/max 1 level at/);
+    });
+
+    it('exits 1 and says where the worst difference is when a channel is beyond abs + rel * reference', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(100, 100, 100));
+      await writeFile(join(dir, 'y.png'), await photo(102, 100, 100));
+      const r = await run(['diff', join(dir, 'x.png'), join(dir, 'y.png')]);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/differ.*800 of 800 pixels.*max 2 levels at 0,0 \(red\)/s);
+      // 1 level of 8 bits is 1/255 = 0.0039; rel adds a share of the reference value (100/255 * 0.02 = 0.0078)
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.004'])).code).toBe(1);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0,0.02'])).code).toBe(0);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.008'])).code).toBe(0);
+    });
+
+    it('refuses images of two sizes, a missing file, and a wrong number of files or tolerance', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(1, 2, 3));
+      await writeFile(join(dir, 'big.png'), await photo(1, 2, 3, 41, 20));
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'big.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/40×20.*41×20/) });
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'none.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/cannot read .*none\.png/) });
+      expect((await run(['diff', join(dir, 'x.png')])).code).toBe(2);
+      expect(await run(['render', '--edit', join(dir, 'edit.json'), join(dir, 'missing.png')])).toMatchObject({ code: 2, err: expect.stringMatching(/no such file/) });
+      expect((await run(['render', '--edit', join(dir, 'edit.json'), '--look', 'golden', join(dir, 'x.png')])).code).toBe(2);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'x.png'), '--tolerance', 'nope'])).code).toBe(2);
+      expect((await run(['--help'])).out).toMatch(/rullino diff/);
+    });
+  });
+
   it('prints what render could not use in a file (an unsupported colour profile) and still renders it (#181)', async () => {
     const dir = await workspace();
     const icc = new Uint8Array(await readFile(fileURLToPath(new URL('../../core/test/icc/ITULab.icc', import.meta.url))));

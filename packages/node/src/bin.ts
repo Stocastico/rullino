@@ -1,4 +1,6 @@
 #!/usr/bin/env node
 import { runCli } from './cli';
 
-process.exitCode = await runCli(process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s) });
+const stop = new AbortController();
+process.once('SIGINT', stop.abort.bind(stop)); // ends `rullino watch`
+process.exitCode = await runCli(process.argv.slice(2), { out: (s) => console.log(s), err: (s) => console.error(s), signal: stop.signal });
