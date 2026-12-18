@@ -12,9 +12,12 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 ## [Unreleased]
 
 ### Added
+
+- **mcp**: `@rullino/mcp`, a local MCP server over the `rullino` command (`npx @rullino/mcp`): tools `render`, `validate`, `looks`, `info` and `diff` over stdio, no network (#199). `@rullino/node` gained an unstable `./internal` subpath exporting `runCli` for it.
 - **CLI**: `rullino diff <a> <b> [--tolerance abs[,rel]]` compares two images in 8 bits, alpha included (a channel agrees when `|a - b| <= abs + rel * |b|` on a 0–1 scale): the parity check for anyone, with the count of pixels beyond the tolerance and the worst difference's place; exit code 1 when they differ (#199).
 - **CLI**: sidecars and `rullino watch` (#199). A photo's `<photo>.rullino.json` is its own edit document and wins over `--edit` / `--look` (without either, photos with no sidecar are skipped); `rullino watch <folder> -o <out>` renders the folder and then every photo that appears or changes, or whose sidecar does, until Ctrl+C.
 - **filters**: fast CPU paths for *Local tone map* (2.7 s → 0.6 s at 1024×768) and *Colour grading* (0.6 s → 0.05 s), held to the reference by the same tests (#127).
+- **filters**: fast CPU paths for *Gradient* (895 ms → 126 ms at 1024×768) and *Laplacian* (529 → 162 ms): the luminance is computed once per pixel instead of once per tap, bit for bit as the reference (the golden sRGB hashes pin it; a table sRGB would change them) (#127).
 
 ## [0.9.0]
 

@@ -11,5 +11,6 @@
   "packages/konva": 3300,
   "packages/editor": 6200,
   "packages/node-cli": 8300,
-  "packages/codecs": 59000
+  "packages/codecs": 59000,
+  "packages/mcp": 3800
 }

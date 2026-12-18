@@ -221,6 +221,12 @@ importers:
         specifier: 10.11.0
         version: 10.11.0
 
+  packages/mcp:
+    dependencies:
+      '@rullino/node':
+        specifier: workspace:*
+        version: link:../node
+
   packages/ml:
     dependencies:
       '@rullino/core':

@@ -1,5 +1,6 @@
 import { defineFilter } from '@rullino/core';
 import { greyLike, lumAt, LUM_AT_WGSL } from '../edges';
+import { greyFast, lumPlane } from '../fast';
 
 /**
  * Second derivative of the luminance (sRGB-encoded units): the sum of the neighbours minus the
@@ -47,5 +48,22 @@ fn run(xy: vec2i, p: Params) -> vec4f {
       const l = strength * (sum - 4 * lumAt(src, x, y));
       return output === 'magnitude' ? Math.abs(l) : 0.5 + l;
     }),
+  fast: (src, { connectivity, output, strength }) => {
+    const W = src.width;
+    const H = src.height;
+    const L = lumPlane(src);
+    const eight = connectivity === 'eight';
+    return greyFast(src, (x, y) => {
+      const x0 = x > 0 ? x - 1 : 0;
+      const x1 = x < W - 1 ? x + 1 : W - 1;
+      const r0 = (y > 0 ? y - 1 : 0) * W;
+      const r1 = y * W;
+      const r2 = (y < H - 1 ? y + 1 : H - 1) * W;
+      let sum = L[r1 + x1]! + L[r1 + x0]! + L[r2 + x]! + L[r0 + x]!;
+      if (eight) sum = 0.5 * (sum + L[r2 + x1]! + L[r2 + x0]! + L[r0 + x1]! + L[r0 + x0]!);
+      const l = strength * (sum - 4 * L[r1 + x]!);
+      return output === 'magnitude' ? Math.abs(l) : 0.5 + l;
+    });
+  },
   tolerance: { abs: 5e-4, rel: 1e-3 },
 });
