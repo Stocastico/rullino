@@ -327,6 +327,42 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     });
   });
 
+  describe('diff', () => {
+    it('says the images agree when every channel is within the tolerance, exit 0', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(100, 100, 100));
+      await writeFile(join(dir, 'y.png'), await photo(102, 100, 99));
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'x.png')])).toMatchObject({ code: 0, out: expect.stringMatching(/agree.*max 0\b/) });
+      const r = await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.01']);
+      expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/agree/) });
+      expect(r.out).toMatch(/max 2 levels/);
+    });
+
+    it('exits 1 and says where the worst difference is when a channel is beyond abs + rel * reference', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(100, 100, 100));
+      await writeFile(join(dir, 'y.png'), await photo(102, 100, 100));
+      const r = await run(['diff', join(dir, 'x.png'), join(dir, 'y.png')]);
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/differ.*800 of 800 pixels.*max 2 levels at 0,0 \(red\)/s);
+      // 1 level of 8 bits is 1/255 = 0.0039; rel adds a share of the reference value (100/255 * 0.02 = 0.0078)
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.004'])).code).toBe(1);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0,0.02'])).code).toBe(0);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.008'])).code).toBe(0);
+    });
+
+    it('refuses images of two sizes, a missing file, and a wrong number of files or tolerance', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'x.png'), await photo(1, 2, 3));
+      await writeFile(join(dir, 'big.png'), await photo(1, 2, 3, 41, 20));
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'big.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/40×20.*41×20/) });
+      expect(await run(['diff', join(dir, 'x.png'), join(dir, 'none.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/cannot read .*none\.png/) });
+      expect((await run(['diff', join(dir, 'x.png')])).code).toBe(2);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'x.png'), '--tolerance', 'nope'])).code).toBe(2);
+      expect((await run(['--help'])).out).toMatch(/rullino diff/);
+    });
+  });
+
   it('prints what render could not use in a file (an unsupported colour profile) and still renders it (#181)', async () => {
     const dir = await workspace();
     const icc = new Uint8Array(await readFile(fileURLToPath(new URL('../../core/test/icc/ITULab.icc', import.meta.url))));

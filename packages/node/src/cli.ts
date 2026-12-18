@@ -20,6 +20,7 @@ usage:
   rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid)
   rullino import <file>...           convert Lightroom / Camera Raw presets (.xmp) and Photoshop curves (.acv) to edit documents (-o folder), listing what was approximated or dropped
   rullino lut <file.3dl|.cube>...    convert LUTs to .cube files (-o folder)
+  rullino diff <a> <b>               compare two images channel by channel (exit 1 if they differ beyond --tolerance)
   rullino looks                      list the built-in looks
   rullino info <photo>               what a photo carries: camera, date, GPS, profiles, and the edit it was rendered with
 
@@ -33,6 +34,9 @@ options:
       --strip-metadata[=gps,personal]
                          leave the photos' metadata out (all of it but the colour profile), or only
                          GPS and / or personal fields (default: keep everything, as the document says)
+      --tolerance <abs[,rel]>
+                         for diff: a channel agrees when |a - b| <= abs + rel * |b|, on a 0-1 scale
+                         (one 8-bit level is 0.0039; default 0,0: identical)
   -h, --help
 
 Folders are read without descending into sub-folders; only .jpg .jpeg .png .webp .avif .tif .tiff files are used.
@@ -56,6 +60,7 @@ const parse = (args: string[]) =>
       'long-side': { type: 'string' },
       backend: { type: 'string' },
       threads: { type: 'string' },
+      tolerance: { type: 'string' },
       'strip-metadata': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -76,6 +81,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     if (command === 'info') return await info(inputs, io);
     if (command === 'validate') return await validate(inputs, io);
+    if (command === 'diff') return await diff(inputs, values.tolerance, io);
     if (command === 'lut') return await convertLuts(inputs, values.out ?? DEFAULT_OUT, io);
     if (command === 'import') return await importPresets(inputs, values.out ?? DEFAULT_OUT, io);
     if (command !== 'render') throw new UsageError(`unknown command "${command}"`);
@@ -287,6 +293,56 @@ async function render(values: ReturnType<typeof parse>['values'], inputs: string
   } finally {
     renderer.destroy();
   }
+}
+
+const CHANNELS = ['red', 'green', 'blue', 'alpha'] as const;
+
+/** Reads an image file as 8-bit RGBA (sRGB, EXIF orientation applied), the way `render` reads photos. */
+async function readRgba8(file: string) {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await readFile(file));
+  } catch (e) {
+    throw new Error(`cannot read ${file}: ${(e as Error).message}`);
+  }
+  const sharp = await import('sharp').then((m) => m.default).catch((e: Error) => {
+    throw new Error(`reading image files needs the optional sharp package: npm install sharp (${e.message})`);
+  });
+  const { data, info } = await sharp(bytes).rotate().toColourspace('srgb').ensureAlpha().raw({ depth: 'uchar' }).toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
+}
+
+/** `rullino diff <a> <b> [--tolerance abs[,rel]]`: the parity check for anyone (#199). 8-bit channels, alpha included. */
+async function diff(inputs: string[], tolerance: string | undefined, io: CliIo): Promise<number> {
+  if (inputs.length !== 2) throw new UsageError('give two images: rullino diff <a> <b> [--tolerance abs[,rel]]');
+  const [absText = '0', relText = '0'] = (tolerance ?? '0,0').split(',');
+  const abs = number('tolerance', absText, 0, 1)!;
+  const rel = number('tolerance', relText, 0, 1)!;
+  const [a, b] = [await readRgba8(inputs[0]!), await readRgba8(inputs[1]!)];
+  if (a.width !== b.width || a.height !== b.height) throw new Error(`the images are ${a.width}×${a.height} and ${b.width}×${b.height}: a comparison needs one size`);
+  const pixels = a.width * a.height;
+  let max = 0;
+  let at = '';
+  let over = 0;
+  for (let p = 0; p < pixels; p++) {
+    let beyond = false;
+    for (let c = 0; c < 4; c++) {
+      const d = Math.abs(a.data[p * 4 + c]! - b.data[p * 4 + c]!);
+      if (d > abs * 255 + rel * b.data[p * 4 + c]!) beyond = true;
+      if (d > max) {
+        max = d;
+        at = `${p % a.width},${Math.floor(p / a.width)} (${CHANNELS[c]})`;
+      }
+    }
+    if (beyond) over++;
+  }
+  const limit = `tolerance ${abs}${rel ? ` + ${rel} × value` : ''}`;
+  if (over === 0) {
+    io.out(`agree: ${pixels} pixels within ${limit}, max ${max} level${max === 1 ? '' : 's'} of 255`);
+    return 0;
+  }
+  io.out(`differ: ${over} of ${pixels} pixels beyond ${limit}, max ${max} level${max === 1 ? '' : 's'} at ${at}`);
+  return 1;
 }
 
 /** `rullino info <photo>`: what a photo carries, and the edit document embedded in it (#180). */
