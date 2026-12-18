@@ -1,4 +1,5 @@
 import { defineFilter, linearToOklab, oklabToLinear, srgbToLinear } from '@rullino/core';
+import { mapOklab } from '../fast';
 import { OKLAB_TOLERANCE } from '../shared';
 
 /** OKLab chroma added at strength 1 where a range has full weight. */
@@ -72,6 +73,21 @@ fn apply(c: vec4f, p: Params) -> vec4f {
     const [ma, mb] = tint(p.midtones, p.midtonesStrength);
     const [ha, hb] = tint(p.highlights, p.highlightsStrength);
     return [...oklabToLinear(L, A + ws * sa + wm * ma + wh * ha, B + ws * sb + wm * mb + wh * hb), a];
+  },
+  // The tints are worked out once, not per pixel (the reference does it per pixel through `pixel`).
+  fast: (src, p) => {
+    const m = 0.5 - 0.3 * p.balance;
+    const [sa, sb] = tint(p.shadows, p.shadowsStrength);
+    const [ma, mb] = tint(p.midtones, p.midtonesStrength);
+    const [ha, hb] = tint(p.highlights, p.highlightsStrength);
+    return mapOklab(src, (L, A, B, o) => {
+      const ws = 1 - smoothstep(0, m, L);
+      const wh = smoothstep(m, 1, L);
+      const wm = 1 - ws - wh;
+      o[0] = L;
+      o[1] = A + ws * sa + wm * ma + wh * ha;
+      o[2] = B + ws * sb + wm * mb + wh * hb;
+    });
   },
   tolerance: OKLAB_TOLERANCE,
 });

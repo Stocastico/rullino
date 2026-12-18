@@ -1,5 +1,6 @@
 import { createImage, defineFilter, type LinearImage } from '@rullino/core';
 import { convolve1d, gaussianPass, gaussianReach, gaussianWeights } from '../convolution';
+import { gaussianFast } from '../fast';
 
 // Local tone mapping (#182, "brilliance"): compress the *base* brightness of the picture, keep (or
 // boost) its detail. Brightness is the log of the Rec. 709 luminance of the premultiplied linear
@@ -58,6 +59,12 @@ fn run(xy: vec2i, p: Params) -> vec4f {
     const w = gaussianWeights(sigma);
     const base = convolve1d(convolve1d(brightness, w, 'x'), w, 'y');
     return map(src, base, strength, detail);
+  },
+  // The same maths with the separable blur of the fast path (its own accumulation order, within 1e-6 of the reference's).
+  fast: (src, { strength, detail, sigma }) => {
+    const brightness = createImage(src.width, src.height);
+    for (let i = 0; i < src.data.length; i += 4) brightness.data[i] = Math.log(Math.max(luminance(src.data, i), EPS));
+    return map(src, gaussianFast(brightness, sigma), strength, detail);
   },
   // Three f16 intermediates (the log, the two blur passes) and an exp() of their sum: measured 0.4% worst on the parity images (HDR values up to 1e3 included), allowed 0.6%.
   tolerance: { abs: 1e-3, rel: 6e-3 },
