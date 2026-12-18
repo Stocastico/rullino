@@ -14,6 +14,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 ### Added
 - **CLI**: `rullino diff <a> <b> [--tolerance abs[,rel]]` compares two images in 8 bits, alpha included (a channel agrees when `|a - b| <= abs + rel * |b|` on a 0–1 scale): the parity check for anyone, with the count of pixels beyond the tolerance and the worst difference's place; exit code 1 when they differ (#199).
 - **CLI**: sidecars and `rullino watch` (#199). A photo's `<photo>.rullino.json` is its own edit document and wins over `--edit` / `--look` (without either, photos with no sidecar are skipped); `rullino watch <folder> -o <out>` renders the folder and then every photo that appears or changes, or whose sidecar does, until Ctrl+C.
+- **filters**: fast CPU paths for *Local tone map* (2.7 s → 0.6 s at 1024×768) and *Colour grading* (0.6 s → 0.05 s), held to the reference by the same tests (#127).
 
 ## [0.9.0]
 
