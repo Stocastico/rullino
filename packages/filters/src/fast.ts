@@ -2,7 +2,7 @@
 // convolution.ts computes, without per-sample closures or bounds clamping in the inner loop;
 // fast.test.ts checks every filter that uses them against its reference.
 
-import { createImage, linearToSrgb, srgbToLinear, type LinearImage, type Lut } from '@rullino/core';
+import { createImage, linearToSrgb, luminance, srgbToLinear, type LinearImage, type Lut } from '@rullino/core';
 import { gaussianWeights } from './convolution';
 
 /**
@@ -246,4 +246,39 @@ export function expNegFast(x: number): number {
   const i = u | 0;
   const a = EXP_TABLE[i]!;
   return a + (EXP_TABLE[i + 1]! - a) * (u - i);
+}
+
+/**
+ * Encoded luminance of the straight colour of every pixel (0 where transparent): the plane `lumAt` reads from.
+ * Exact (no table): the edge operators' golden hashes (`golden-srgb.test.ts`) pin the reference's bits.
+ */
+export function lumPlane(src: LinearImage): Float64Array {
+  const n = src.width * src.height;
+  const out = new Float64Array(n);
+  const d = src.data;
+  for (let p = 0; p < n; p++) {
+    const a = d[p * 4 + 3]!;
+    if (a <= 0) continue;
+    const i = p * 4;
+    out[p] = linearToSrgb(luminance(d[i]! / a, d[i + 1]! / a, d[i + 2]! / a));
+  }
+  return out;
+}
+
+/** A grey image from `value(x, y)` (encoded, clamped to [0, 1]) with the source's alpha, like `greyLike`. */
+export function greyFast(src: LinearImage, value: (x: number, y: number) => number): LinearImage {
+  const { width: w, height: h } = src;
+  const out = createImage(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const a = src.data[i + 3]!;
+      const v = value(x, y);
+      const g = srgbToLinear(v < 0 ? 0 : v > 1 ? 1 : v) * a;
+      out.data[i] = g;
+      out.data[i + 1] = g;
+      out.data[i + 2] = g;
+      out.data[i + 3] = a;
+    }
+  return out;
 }

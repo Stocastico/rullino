@@ -1,5 +1,6 @@
 import { defineFilter } from '@rullino/core';
 import { greyLike, lumAt, LUM_AT_WGSL } from '../edges';
+import { greyFast, lumPlane } from '../fast';
 
 // 3×3 operators as [smooth weights across, derivative weights along]; the derivative taps are -1 / +1
 // and each operator is divided by (sum of smooth weights × 2) so that a ramp of slope s per pixel reads s.
@@ -70,6 +71,25 @@ fn run(xy: vec2i, p: Params) -> vec4f {
       }
       gx /= norm;
       gy /= norm;
+      if (output === 'horizontal') return 0.5 + strength * gx;
+      if (output === 'vertical') return 0.5 + strength * gy;
+      return strength * Math.sqrt(gx * gx + gy * gy);
+    });
+  },
+  fast: (src, { method, output, strength }) => {
+    const w = OPERATORS[OPERATOR_IDS.includes(method as keyof typeof OPERATORS) ? (method as keyof typeof OPERATORS) : 'sobel'];
+    const norm = 2 * (w[0] + w[1] + w[2]);
+    const W = src.width;
+    const H = src.height;
+    const L = lumPlane(src);
+    return greyFast(src, (x, y) => {
+      const x0 = x > 0 ? x - 1 : 0;
+      const x1 = x < W - 1 ? x + 1 : W - 1;
+      const r0 = (y > 0 ? y - 1 : 0) * W;
+      const r1 = y * W;
+      const r2 = (y < H - 1 ? y + 1 : H - 1) * W;
+      const gx = (w[0] * (L[r0 + x1]! - L[r0 + x0]!) + w[1] * (L[r1 + x1]! - L[r1 + x0]!) + w[2] * (L[r2 + x1]! - L[r2 + x0]!)) / norm;
+      const gy = (w[0] * (L[r2 + x0]! - L[r0 + x0]!) + w[1] * (L[r2 + x]! - L[r0 + x]!) + w[2] * (L[r2 + x1]! - L[r0 + x1]!)) / norm;
       if (output === 'horizontal') return 0.5 + strength * gx;
       if (output === 'vertical') return 0.5 + strength * gy;
       return strength * Math.sqrt(gx * gx + gy * gy);
