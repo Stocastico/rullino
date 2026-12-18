@@ -218,9 +218,8 @@ type Values = ReturnType<typeof parse>['values'];
 type Doc = Record<string, unknown>;
 
 /** What `render` and `watch` share: the default edit, the command-line output settings, the renderer's options. */
-async function plan(values: Values, needDefault: boolean) {
+async function plan(values: Values) {
   if (values.edit !== undefined && values.look !== undefined) throw new UsageError('give the edit with --edit <file.json> or --look <id>, not both');
-  if (needDefault && values.edit === undefined && values.look === undefined) throw new UsageError('give the edit with --edit <file.json> or --look <id> (see "rullino looks"), one of them');
   const backend = values.backend ?? 'auto';
   if (backend !== 'auto' && backend !== 'gpu' && backend !== 'cpu') throw new UsageError(`--backend must be auto, gpu or cpu, got "${backend}"`);
   const threads = values.threads === undefined ? 1 : values.threads === 'auto' ? ('auto' as const) : number('threads', values.threads, 1, 64)!;
@@ -321,7 +320,7 @@ async function renderBatch(photos: string[], all: string[], p: Awaited<ReturnTyp
 }
 
 async function render(values: Values, inputs: string[], io: CliIo): Promise<number> {
-  const p = await plan(values, false);
+  const p = await plan(values);
   const photos = await collectPhotos(inputs);
   if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
   if (!p.defaultEdit) {
@@ -351,7 +350,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
   if (inputs.length !== 1) throw new UsageError('give one folder: rullino watch <folder> -o <out> [--edit <file.json> | --look <id>]');
   const folder = inputs[0]!;
   if (!(await stat(folder).catch(() => undefined))?.isDirectory()) throw new UsageError(`${folder}: not a folder`);
-  const p = await plan(values, false);
+  const p = await plan(values);
   if (resolve(p.outDir) === resolve(folder)) throw new UsageError('the output folder must not be the watched one');
   const renderer = await createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
   try {
@@ -371,14 +370,13 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
       // One batch at a time; a photo still being written is read again when its next event arrives.
       running = running.then(async () => {
         const existing: string[] = [];
-        for (const f of batch) if ((await stat(f).then((i) => i.isFile(), () => false))) existing.push(f);
-        if (existing.length) await renderBatch(existing, await everything(), p, renderer, targets, io);
+        for (const f of batch) if (await stat(f).then((i) => i.isFile(), () => false)) existing.push(f);
+        await renderBatch(existing, await everything(), p, renderer, targets, io);
       });
     };
     const { watch: fsWatch } = await import('node:fs');
     const watcher = fsWatch(folder, (_event, name) => {
-      if (!name) return;
-      const photo = name.endsWith('.rullino.json') ? name.slice(0, -'.rullino.json'.length) : name;
+      const photo = String(name).replace(/\.rullino\.json$/, '');
       if (!IMAGE.test(photo)) return;
       pending.add(join(folder, photo));
       clearTimeout(timer);

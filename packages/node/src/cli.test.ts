@@ -384,6 +384,22 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
       expect(out.join('\n')).not.toMatch(/ERR/);
     });
 
+    it('ignores files that are not photos, and returns at once when already stopped', async () => {
+      const dir = await workspace();
+      const out: string[] = [];
+      const stop = new AbortController();
+      const finished = runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`), signal: stop.signal });
+      for (let i = 0; i < 300 && !out.some((l) => l.includes('b.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      await writeFile(join(dir, 'in', 'readme.txt'), 'x');
+      await writeFile(join(dir, 'in', 'd.png'), await photo(9, 9, 9));
+      for (let i = 0; i < 300 && !out.some((l) => l.includes('d.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      stop.abort();
+      expect(await finished).toBe(0);
+      expect(out.join('\n')).not.toMatch(/readme|ERR/);
+      const pre = AbortSignal.abort();
+      expect(await runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out2'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: () => {}, err: () => {}, signal: pre })).toBe(0);
+    });
+
     it('refuses a missing folder, a file, and the output folder being the watched one', async () => {
       const dir = await workspace();
       expect((await run(['watch', join(dir, 'none'), '--edit', join(dir, 'edit.json')])).code).toBe(2);
@@ -402,6 +418,9 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
       const r = await run(['diff', join(dir, 'x.png'), join(dir, 'y.png'), '--tolerance', '0.01']);
       expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/agree/) });
       expect(r.out).toMatch(/max 2 levels/);
+      await writeFile(join(dir, 'z.png'), await photo(101, 100, 100));
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'z.png'), '--tolerance', '0.01'])).out).toMatch(/max 1 level of/);
+      expect((await run(['diff', join(dir, 'x.png'), join(dir, 'z.png')])).out).toMatch(/max 1 level at/);
     });
 
     it('exits 1 and says where the worst difference is when a channel is beyond abs + rel * reference', async () => {
@@ -424,6 +443,7 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
       expect(await run(['diff', join(dir, 'x.png'), join(dir, 'big.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/40×20.*41×20/) });
       expect(await run(['diff', join(dir, 'x.png'), join(dir, 'none.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/cannot read .*none\.png/) });
       expect((await run(['diff', join(dir, 'x.png')])).code).toBe(2);
+      expect((await run(['render', '--edit', join(dir, 'edit.json'), '--look', 'golden', join(dir, 'x.png')])).code).toBe(2);
       expect((await run(['diff', join(dir, 'x.png'), join(dir, 'x.png'), '--tolerance', 'nope'])).code).toBe(2);
       expect((await run(['--help'])).out).toMatch(/rullino diff/);
     });
