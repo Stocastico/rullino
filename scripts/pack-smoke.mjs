@@ -20,7 +20,7 @@ import { build, preview } from 'vite';
 import { launchOptions } from './browser-launch.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url)); // not .pathname: it breaks Windows paths
-const PACKAGES = ['core', 'filters', 'presets', 'ml', 'node', 'web', 'konva', 'codecs', 'editor'];
+const PACKAGES = ['core', 'filters', 'presets', 'ml', 'node', 'web', 'konva', 'codecs', 'editor', 'mcp'];
 const version = JSON.parse(readFileSync(join(repo, 'packages/core/package.json'), 'utf8')).version;
 const failures = [];
 const check = (ok, msg) => ok || failures.push(msg);
@@ -174,6 +174,20 @@ console.log(JSON.stringify(out));
   check(cliWritten.join() === 'one.jpg,two.jpg' && /2 photos/.test(cliLog), `rullino command wrote ${cliWritten.join() || 'nothing'}: ${cliLog.trim()}`);
   check(run(cli, ['looks'], batch).split('\n').includes('golden'), 'rullino looks does not list the golden look');
   console.log(`pack-smoke: rullino command ${cliLog.trim().split('\n').pop()}`);
+
+  // 5c. The `rullino-mcp` server the @rullino/mcp tarball installs: three messages on stdin, the answers on stdout.
+  const mcp = join(project, 'node_modules', '.bin', process.platform === 'win32' ? 'rullino-mcp.cmd' : 'rullino-mcp');
+  const messages = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'pack-smoke', version: '0' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'looks', arguments: {} } },
+  ];
+  const mcpOut = execFileSync(mcp, [], { cwd: batch, encoding: 'utf8', input: messages.map((m) => JSON.stringify(m)).join('\n') + '\n', stdio: ['pipe', 'pipe', 'inherit'], shell: process.platform === 'win32' }).trim().split('\n').map((l) => JSON.parse(l));
+  check(mcpOut.length === 3 && mcpOut[0].result.serverInfo.name === 'rullino', `rullino-mcp answers: ${JSON.stringify(mcpOut).slice(0, 200)}`);
+  check(mcpOut[1].result.tools.map((t) => t.name).join() === 'render,validate,looks,info,diff', 'rullino-mcp tools');
+  check(mcpOut[2].result.isError === false && mcpOut[2].result.content[0].text.split('\n').includes('golden'), 'rullino-mcp looks does not list the golden look');
+  console.log('pack-smoke: rullino-mcp lists its tools and the looks');
 
   // 3. Bundle with Vite and run a GPU filter in Chromium.
   writeFileSync(join(project, 'index.html'), '<!doctype html><html><body><script type="module" src="./main.js"></script></body></html>');

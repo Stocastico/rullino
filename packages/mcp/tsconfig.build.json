@@ -1,0 +1,27 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "types": [
+      "@webgpu/types",
+      "node"
+    ],
+    "paths": {
+      "@rullino/node": [
+        "../node/dist/index.d.ts"
+      ],
+      "@rullino/node/internal": [
+        "../node/dist/internal.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
+}
