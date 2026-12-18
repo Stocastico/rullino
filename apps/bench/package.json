@@ -15,7 +15,7 @@
     "@silvia-odwyer/photon": "0.3.3",
     "pixi-filters": "6.1.5",
     "pixi.js": "8.23.0",
-    "wasm-vips": "0.0.19"
+    "wasm-vips": "0.0.20"
   },
   "devDependencies": {
     "playwright": "1.56.1",
