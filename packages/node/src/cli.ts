@@ -11,12 +11,15 @@ import { createRenderer } from './renderer';
 export interface CliIo {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
+  /** Ends `rullino watch` (the bin wires it to Ctrl+C). */
+  readonly signal?: AbortSignal;
 }
 
 const USAGE = `rullino: render an edit document onto photos (the server half of the playground's "Copy as code")
 
 usage:
   rullino render (--edit <edit.json> | --look <id>) <photo or folder>... [options]
+  rullino watch <folder> -o <out>    render the folder, then every photo that appears or changes (--edit / --look, or sidecars)
   rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid)
   rullino import <file>...           convert Lightroom / Camera Raw presets (.xmp) and Photoshop curves (.acv) to edit documents (-o folder), listing what was approximated or dropped
   rullino lut <file.3dl|.cube>...    convert LUTs to .cube files (-o folder)
@@ -39,6 +42,7 @@ options:
                          (one 8-bit level is 0.0039; default 0,0: identical)
   -h, --help
 
+A photo's own edit, <photo>.rullino.json next to it (a sidecar), wins over --edit / --look; without either, photos with no sidecar are skipped.
 Folders are read without descending into sub-folders; only .jpg .jpeg .png .webp .avif .tif .tiff files are used.
 JPEG / WebP and reading photos need the optional "sharp" package; the GPU needs "webgpu".`;
 
@@ -81,6 +85,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     if (command === 'info') return await info(inputs, io);
     if (command === 'validate') return await validate(inputs, io);
+    if (command === 'watch') return await watch(values, inputs, io);
     if (command === 'diff') return await diff(inputs, values.tolerance, io);
     if (command === 'lut') return await convertLuts(inputs, values.out ?? DEFAULT_OUT, io);
     if (command === 'import') return await importPresets(inputs, values.out ?? DEFAULT_OUT, io);
@@ -209,25 +214,23 @@ async function validate(files: string[], io: CliIo): Promise<number> {
   return failed === 0 ? 0 : 1;
 }
 
-async function render(values: ReturnType<typeof parse>['values'], inputs: string[], io: CliIo): Promise<number> {
-  if ((values.edit === undefined) === (values.look === undefined)) throw new UsageError('give the edit with --edit <file.json> or --look <id> (see "rullino looks"), one of them');
+type Values = ReturnType<typeof parse>['values'];
+type Doc = Record<string, unknown>;
+
+/** What `render` and `watch` share: the default edit, the command-line output settings, the renderer's options. */
+async function plan(values: Values, needDefault: boolean) {
+  if (values.edit !== undefined && values.look !== undefined) throw new UsageError('give the edit with --edit <file.json> or --look <id>, not both');
+  if (needDefault && values.edit === undefined && values.look === undefined) throw new UsageError('give the edit with --edit <file.json> or --look <id> (see "rullino looks"), one of them');
   const backend = values.backend ?? 'auto';
   if (backend !== 'auto' && backend !== 'gpu' && backend !== 'cpu') throw new UsageError(`--backend must be auto, gpu or cpu, got "${backend}"`);
-  const threads = values.threads === undefined ? 1 : values.threads === 'auto' ? 'auto' : number('threads', values.threads, 1, 64)!;
+  const threads = values.threads === undefined ? 1 : values.threads === 'auto' ? ('auto' as const) : number('threads', values.threads, 1, 64)!;
 
-  // The edit: a file, or a look by name; command-line output settings go on top of the document's.
-  let edit: Record<string, unknown>;
+  let fallback: Doc | undefined;
   if (values.look !== undefined) {
     const look = looks.find((l) => l.id === values.look);
     if (!look) throw new UsageError(`no look "${values.look}" (see "rullino looks")`);
-    edit = { ...lookEdit(look) };
-  } else {
-    try {
-      edit = JSON.parse(await readFile(values.edit!, 'utf8')) as Record<string, unknown>;
-    } catch (e) {
-      throw new Error(`cannot read the edit document ${values.edit}: ${(e as Error).message}`);
-    }
-  }
+    fallback = { ...lookEdit(look) };
+  } else if (values.edit !== undefined) fallback = await readDocument(values.edit, 'the edit document');
   const quality = number('quality', values.quality, 0, 1);
   const strip = values['strip-metadata'];
   let metadata: 'strip' | { strip: ('gps' | 'personal')[] } | undefined;
@@ -239,20 +242,40 @@ async function render(values: ReturnType<typeof parse>['values'], inputs: string
   }
   const longSide = number('long-side', values['long-side'], 1, 1e6);
   if (values.format !== undefined && !['png', 'jpeg', 'webp'].includes(values.format)) throw new UsageError(`--format must be png, jpeg or webp, got "${values.format}"`);
-  edit = {
-    ...edit,
-    output: {
-      ...(edit.output as object | undefined),
-      ...(values.format !== undefined ? { format: values.format } : {}),
-      ...(quality !== undefined ? { quality } : {}),
-      ...(longSide !== undefined ? { longSide } : {}),
-      ...(metadata !== undefined ? { metadata } : {}),
-    },
+  /** A document with the command line's output settings on top of its own, checked as `render` will read it. */
+  const finish = (doc: Doc): Doc => {
+    const out: Doc = {
+      ...doc,
+      output: {
+        ...(doc.output as object | undefined),
+        ...(values.format !== undefined ? { format: values.format } : {}),
+        ...(quality !== undefined ? { quality } : {}),
+        ...(longSide !== undefined ? { longSide } : {}),
+        ...(metadata !== undefined ? { metadata } : {}),
+      },
+    };
+    if (Object.keys(out.output as object).length === 0) delete out.output;
+    parseEdit(out, { filters, resolveLut: resolveLookLut });
+    return out;
   };
-  if (Object.keys(edit.output as object).length === 0) delete edit.output;
   // Fail on a bad document once, before any file is read.
-  parseEdit(edit, { filters, resolveLut: resolveLookLut });
+  const defaultEdit = fallback && finish(fallback);
+  return { backend: backend as 'auto' | 'gpu' | 'cpu', threads, defaultEdit, finish, outDir: values.out ?? DEFAULT_OUT };
+}
 
+async function readDocument(file: string, what: string): Promise<Doc> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8')) as Doc;
+  } catch (e) {
+    throw new Error(`cannot read ${what} ${file}: ${(e as Error).message}`);
+  }
+}
+
+/** `photo.jpg` -> `photo.jpg.rullino.json`: the edit that goes with one photo, next to it (#199). */
+const sidecarOf = (photo: string) => `${photo}.rullino.json`;
+
+/** The photos named by files and folders (folders are read without descending). */
+async function collectPhotos(inputs: string[]): Promise<string[]> {
   const photos: string[] = [];
   for (const input of inputs) {
     const info = await stat(input).catch(() => undefined);
@@ -260,36 +283,115 @@ async function render(values: ReturnType<typeof parse>['values'], inputs: string
     if (info.isDirectory()) photos.push(...(await readdir(input)).filter((f) => IMAGE.test(f)).sort().map((f) => join(input, f)));
     else photos.push(input);
   }
-  if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
+  return photos;
+}
 
-  const outDir = values.out ?? DEFAULT_OUT;
-  const renderer = await createRenderer({ backend, threads, onWarning: (m) => io.err(`rullino: ${m}`) });
+/**
+ * Renders photos one after the other and reports each. A photo's own edit (its sidecar, `<photo>.rullino.json`) wins over the
+ * default one; a photo with neither is skipped with a message. Returns how many were written and how many failed.
+ */
+async function renderBatch(photos: string[], all: string[], p: Awaited<ReturnType<typeof plan>>, renderer: Awaited<ReturnType<typeof createRenderer>>, targets: Map<string, string>, io: CliIo) {
+  let failed = 0;
+  let done = 0;
+  for (const photo of photos) {
+    try {
+      let edit = p.defaultEdit;
+      const sidecar = sidecarOf(photo);
+      if (await stat(sidecar).then((i) => i.isFile(), () => false)) edit = p.finish(await readDocument(sidecar, 'the sidecar'));
+      if (!edit) {
+        io.out(`${photo}: skipped (no sidecar ${basename(sidecar)} and no --edit or --look)`);
+        continue;
+      }
+      const rendered = await renderer.render(await readFile(photo), edit);
+      const target = join(p.outDir, `${basename(photo, extname(photo))}.${rendered.format === 'jpeg' ? 'jpg' : rendered.format}`);
+      const resolved = resolve(target);
+      if (all.some((q) => resolve(q) === resolved)) throw new Error(`would overwrite the input ${target}: pick another folder with -o`);
+      const other = targets.get(resolved);
+      if (other !== undefined && other !== photo) throw new Error(`${target} was already written for ${other}: two photos have the same name`);
+      targets.set(resolved, photo);
+      await writeFile(target, rendered.bytes);
+      io.out(`${photo} -> ${target}`);
+      done++;
+    } catch (e) {
+      failed++;
+      io.err(`${photo}: ${(e as Error).message}`);
+    }
+  }
+  return { done, failed };
+}
+
+async function render(values: Values, inputs: string[], io: CliIo): Promise<number> {
+  const p = await plan(values, false);
+  const photos = await collectPhotos(inputs);
+  if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
+  if (!p.defaultEdit) {
+    // Without --edit / --look every photo needs a sidecar: say so before starting.
+    const missing = (await Promise.all(photos.map(async (f) => ((await stat(sidecarOf(f)).catch(() => undefined))?.isFile() ? undefined : f)))).filter((f) => f !== undefined);
+    if (missing.length === photos.length) throw new UsageError('give the edit with --edit <file.json> or --look <id> (see "rullino looks"), or put a <photo>.rullino.json sidecar next to each photo');
+  }
+
+  const renderer = await createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
   try {
     io.out(`Rendering on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : `the CPU${renderer.reason ? ` (${renderer.reason})` : ''}`}`);
-    await mkdir(outDir, { recursive: true });
+    await mkdir(p.outDir, { recursive: true });
     const started = performance.now();
-    const targets = new Map<string, string>(); // target path -> the photo that claimed it
-    let failed = 0;
-    let done = 0;
-    for (const photo of photos) {
-      try {
-        const rendered = await renderer.render(await readFile(photo), edit);
-        const target = join(outDir, `${basename(photo, extname(photo))}.${rendered.format === 'jpeg' ? 'jpg' : rendered.format}`);
-        const resolved = resolve(target);
-        if (photos.some((p) => resolve(p) === resolved)) throw new Error(`would overwrite the input ${target}: pick another folder with -o`);
-        const other = targets.get(resolved);
-        if (other) throw new Error(`${target} was already written for ${other}: two photos have the same name`);
-        targets.set(resolved, photo);
-        await writeFile(target, rendered.bytes);
-        io.out(`${photo} -> ${target}`);
-        done++;
-      } catch (e) {
-        failed++;
-        io.err(`${photo}: ${(e as Error).message}`);
-      }
-    }
+    const { done, failed } = await renderBatch(photos, photos, p, renderer, new Map(), io);
     io.out(`${done} photo${done === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)} s${failed ? `, ${failed} failed` : ''}`);
     return failed ? 1 : 0;
+  } finally {
+    renderer.destroy();
+  }
+}
+
+/**
+ * `rullino watch <folder> -o out [--edit e.json]`: renders what is in the folder, then every photo that appears or changes
+ * (and every photo whose sidecar does), until `io.signal` aborts (Ctrl+C in the terminal) (#199).
+ */
+async function watch(values: Values, inputs: string[], io: CliIo): Promise<number> {
+  if (inputs.length !== 1) throw new UsageError('give one folder: rullino watch <folder> -o <out> [--edit <file.json> | --look <id>]');
+  const folder = inputs[0]!;
+  if (!(await stat(folder).catch(() => undefined))?.isDirectory()) throw new UsageError(`${folder}: not a folder`);
+  const p = await plan(values, false);
+  if (resolve(p.outDir) === resolve(folder)) throw new UsageError('the output folder must not be the watched one');
+  const renderer = await createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
+  try {
+    io.out(`Watching ${folder} on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : 'the CPU'} (Ctrl+C to stop)`);
+    await mkdir(p.outDir, { recursive: true });
+    const targets = new Map<string, string>();
+    const everything = async () => (await collectPhotos([folder])).filter((f) => !f.endsWith('.rullino.json'));
+    await renderBatch(await everything(), await everything(), p, renderer, targets, io);
+
+    const pending = new Set<string>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = Promise.resolve();
+    const flush = () => {
+      timer = undefined;
+      const batch = [...pending].sort();
+      pending.clear();
+      // One batch at a time; a photo still being written is read again when its next event arrives.
+      running = running.then(async () => {
+        const existing: string[] = [];
+        for (const f of batch) if ((await stat(f).then((i) => i.isFile(), () => false))) existing.push(f);
+        if (existing.length) await renderBatch(existing, await everything(), p, renderer, targets, io);
+      });
+    };
+    const { watch: fsWatch } = await import('node:fs');
+    const watcher = fsWatch(folder, (_event, name) => {
+      if (!name) return;
+      const photo = name.endsWith('.rullino.json') ? name.slice(0, -'.rullino.json'.length) : name;
+      if (!IMAGE.test(photo)) return;
+      pending.add(join(folder, photo));
+      clearTimeout(timer);
+      timer = setTimeout(flush, 200); // a file arrives as several events
+    });
+    await new Promise<void>((done) => {
+      if (io.signal?.aborted) return done();
+      io.signal?.addEventListener('abort', () => done(), { once: true });
+    });
+    watcher.close();
+    clearTimeout(timer);
+    await running;
+    return 0;
   } finally {
     renderer.destroy();
   }
