@@ -443,6 +443,7 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
       expect(await run(['diff', join(dir, 'x.png'), join(dir, 'big.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/40×20.*41×20/) });
       expect(await run(['diff', join(dir, 'x.png'), join(dir, 'none.png')])).toMatchObject({ code: 1, err: expect.stringMatching(/cannot read .*none\.png/) });
       expect((await run(['diff', join(dir, 'x.png')])).code).toBe(2);
+      expect(await run(['render', '--edit', join(dir, 'edit.json'), join(dir, 'missing.png')])).toMatchObject({ code: 2, err: expect.stringMatching(/no such file/) });
       expect((await run(['render', '--edit', join(dir, 'edit.json'), '--look', 'golden', join(dir, 'x.png')])).code).toBe(2);
       expect((await run(['diff', join(dir, 'x.png'), join(dir, 'x.png'), '--tolerance', 'nope'])).code).toBe(2);
       expect((await run(['--help'])).out).toMatch(/rullino diff/);

@@ -271,6 +271,7 @@ async function readDocument(file: string, what: string): Promise<Doc> {
 }
 
 /** `photo.jpg` -> `photo.jpg.rullino.json`: the edit that goes with one photo, next to it (#199). */
+const isFile = (f: string) => stat(f).then((i) => i.isFile(), () => false);
 const sidecarOf = (photo: string) => `${photo}.rullino.json`;
 
 /** The photos named by files and folders (folders are read without descending). */
@@ -296,7 +297,7 @@ async function renderBatch(photos: string[], all: string[], p: Awaited<ReturnTyp
     try {
       let edit = p.defaultEdit;
       const sidecar = sidecarOf(photo);
-      if (await stat(sidecar).then((i) => i.isFile(), () => false)) edit = p.finish(await readDocument(sidecar, 'the sidecar'));
+      if (await isFile(sidecar)) edit = p.finish(await readDocument(sidecar, 'the sidecar'));
       if (!edit) {
         io.out(`${photo}: skipped (no sidecar ${basename(sidecar)} and no --edit or --look)`);
         continue;
@@ -319,17 +320,21 @@ async function renderBatch(photos: string[], all: string[], p: Awaited<ReturnTyp
   return { done, failed };
 }
 
+function startRenderer(p: Awaited<ReturnType<typeof plan>>, io: CliIo) {
+  return createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
+}
+
 async function render(values: Values, inputs: string[], io: CliIo): Promise<number> {
   const p = await plan(values);
   const photos = await collectPhotos(inputs);
   if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
   if (!p.defaultEdit) {
     // Without --edit / --look every photo needs a sidecar: say so before starting.
-    const missing = (await Promise.all(photos.map(async (f) => ((await stat(sidecarOf(f)).catch(() => undefined))?.isFile() ? undefined : f)))).filter((f) => f !== undefined);
+    const missing = (await Promise.all(photos.map(async (f) => ((await isFile(sidecarOf(f))) ? undefined : f)))).filter((f) => f !== undefined);
     if (missing.length === photos.length) throw new UsageError('give the edit with --edit <file.json> or --look <id> (see "rullino looks"), or put a <photo>.rullino.json sidecar next to each photo');
   }
 
-  const renderer = await createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
+  const renderer = await startRenderer(p, io);
   try {
     io.out(`Rendering on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : `the CPU${renderer.reason ? ` (${renderer.reason})` : ''}`}`);
     await mkdir(p.outDir, { recursive: true });
@@ -352,7 +357,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
   if (!(await stat(folder).catch(() => undefined))?.isDirectory()) throw new UsageError(`${folder}: not a folder`);
   const p = await plan(values);
   if (resolve(p.outDir) === resolve(folder)) throw new UsageError('the output folder must not be the watched one');
-  const renderer = await createRenderer({ backend: p.backend, threads: p.threads, onWarning: (m) => io.err(`rullino: ${m}`) });
+  const renderer = await startRenderer(p, io);
   try {
     io.out(`Watching ${folder} on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : 'the CPU'} (Ctrl+C to stop)`);
     await mkdir(p.outDir, { recursive: true });
@@ -370,7 +375,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
       // One batch at a time; a photo still being written is read again when its next event arrives.
       running = running.then(async () => {
         const existing: string[] = [];
-        for (const f of batch) if (await stat(f).then((i) => i.isFile(), () => false)) existing.push(f);
+        for (const f of batch) if (await isFile(f)) existing.push(f);
         await renderBatch(existing, await everything(), p, renderer, targets, io);
       });
     };
