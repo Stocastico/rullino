@@ -35,7 +35,7 @@
     "test:e2e:tools": "pnpm --filter @rullino/tools smoke"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "@webgpu/types": "0.1.74",
@@ -44,7 +44,7 @@
     "onnxruntime-web": "1.31.1",
     "playwright": "1.56.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }
