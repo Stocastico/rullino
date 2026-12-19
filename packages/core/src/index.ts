@@ -61,6 +61,7 @@ export { downscale, type DownscaleTile } from './gpu/resize';
 export { downscaleCpu, fitWithin } from './resize';
 export { EDIT_VERSION, NODE_KINDS, migrateEdit, parseEdit, type EditDocument, type EditGraph, type GraphNode, type NodeDocument, type NodeKind } from './graph';
 export { ParseError } from './parse-error';
+export { describeTemplate, resolveTemplate, type VariableDef, type VariableType } from './template';
 export { CHAIN_VERSION, migrateChain, parseChain, serializeChain, type ChainDocument, type MaskDocument, type MetadataPolicy, type OutputSettings, type ParseOptions, type SerializeOptions, type Json, type StepDocument } from './serialize';
 export { applyEdit, type ApplyEditOptions, type EditSources } from './edit';
 export { isSrgbProfile, manageSource, parseIcc, profileImage, type IccCurve, type IccProfile, type ManagedSource, type Primaries, type ProfiledImage, type ProfiledSamples } from './icc';

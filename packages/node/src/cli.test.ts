@@ -460,4 +460,141 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     expect(r.err).toMatch(/rullino: .*not supported.*read as sRGB/);
     expect(await readdir(join(dir, 'out'))).toEqual(['lab.png']);
   });
+
+  describe('templates (#190)', () => {
+    const template = {
+      version: 3,
+      variables: {
+        ev: { type: 'number', min: -3, max: 3, default: 0, label: 'Exposure' },
+        mode: { type: 'enum', options: ['colour', 'grey'], default: 'colour' },
+      },
+      inputs: { photo: {} },
+      nodes: [
+        { id: 'grade', from: 'photo', steps: [{ filter: 'exposure', params: { ev: { $var: 'ev' } } }] },
+        { id: 'small', kind: 'resize', from: 'grade', longSide: 20 },
+      ],
+      output: { node: 'small', format: 'png' },
+    };
+    const withTemplate = async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'template.json'), JSON.stringify(template));
+      return dir;
+    };
+    const base = (dir: string) => ['render', '--edit', join(dir, 'template.json'), '-o', join(dir, 'out'), '--backend', 'cpu'];
+    const red = async (file: string) => (await pixel(file))[0]!;
+
+    it('renders a template with its defaults, and --set changes a variable', async () => {
+      const dir = await withTemplate();
+      expect((await run([...base(dir), join(dir, 'in', 'a.png')])).code).toBe(0);
+      const plain = await red(join(dir, 'out', 'a.png'));
+      expect(Math.abs(plain - 200)).toBeLessThan(3);
+      const r = await run([...base(dir), '--set', 'ev=-1', join(dir, 'in', 'a.png')]);
+      expect(r.err).toBe('');
+      expect(await red(join(dir, 'out', 'a.png'))).toBeLessThan(plain - 30); // a stop darker
+    });
+
+    it('--set names the variable and says what is wrong, before rendering anything', async () => {
+      const dir = await withTemplate();
+      const bad = async (set: string, message: string, code = 1) => {
+        const r = await run([...base(dir), '--set', set, join(dir, 'in')]);
+        expect(r.code, set).toBe(code);
+        expect(r.err, set).toContain(message);
+        expect(r.err.split('\n').filter((l) => l.includes(message))).toHaveLength(1);
+        await expect(readdir(join(dir, 'out'))).rejects.toThrow();
+      };
+      await bad('warmth=1', 'no variable "warmth" (known: ev, mode)');
+      await bad('ev=5', 'variable "ev": 5 is above the maximum 3');
+      await bad('ev=high', 'variable "ev": "high" is not a number');
+      await bad('mode=sepia', 'variable "mode": "sepia" is not one of colour, grey');
+      await bad('ev', '--set takes name=value, got "ev"', 2);
+    });
+
+    it('--set takes booleans and colours by the type of the variable', async () => {
+      const dir = await workspace();
+      const t = { ...template, variables: { on: { type: 'boolean', default: false }, tint: { type: 'colour', default: [1, 1, 1] }, ev: template.variables.ev }, nodes: template.nodes };
+      await writeFile(join(dir, 't2.json'), JSON.stringify(t));
+      const ok = await run(['validate', join(dir, 't2.json'), '--set', 'on=true', '--set', 'tint=0.5,0.25,1']);
+      expect(ok.code, ok.err).toBe(0);
+      expect((await run(['validate', join(dir, 't2.json'), '--set', 'on=yes'])).err).toContain('variable "on": "yes" is not true or false');
+      expect((await run(['validate', join(dir, 't2.json'), '--set', 'tint=1,2'])).err).toContain('variable "tint": must be r,g,b');
+      expect((await run(['validate', join(dir, 't2.json'), '--set', 'tint=1,x,0'])).err).toContain('variable "tint": must be r,g,b');
+    });
+
+    it('validate reports a template whose variable is unused, and resolves it with its defaults', async () => {
+      const dir = await withTemplate();
+      const r = await run(['validate', join(dir, 'template.json')]);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('template.json: ok');
+      expect(r.out).toContain('variable "mode" is not used');
+    });
+
+    it('--rows renders every photo once per row, named by the output column', async () => {
+      const dir = await withTemplate();
+      await writeFile(join(dir, 'rows.csv'), 'output,ev\nsun,0\nshade,-1\n');
+      const r = await run([...base(dir), '--rows', join(dir, 'rows.csv'), join(dir, 'in', 'a.png')]);
+      expect(r.err).toBe('');
+      expect(r.code).toBe(0);
+      expect((await readdir(join(dir, 'out'))).sort()).toEqual(['shade.png', 'sun.png']);
+      expect(await red(join(dir, 'out', 'shade.png'))).toBeLessThan((await red(join(dir, 'out', 'sun.png'))) - 30);
+      expect(r.out).toContain('2 photos');
+    });
+
+    it('--rows without an output column names files photo-row, --set is the default a row overrides', async () => {
+      const dir = await withTemplate();
+      await writeFile(join(dir, 'rows.csv'), 'ev\n-1\n\n');
+      await writeFile(join(dir, 'rows2.csv'), 'mode\ngrey\n');
+      expect((await run([...base(dir), '--rows', join(dir, 'rows.csv'), join(dir, 'in')])).code).toBe(0);
+      expect((await readdir(join(dir, 'out'))).sort()).toEqual(['a-1.png', 'b-1.png']);
+      const dark = await red(join(dir, 'out', 'a-1.png'));
+      const r = await run([...base(dir), '--set', 'ev=1', '--rows', join(dir, 'rows2.csv'), '-o', join(dir, 'out2'), join(dir, 'in', 'a.png')]);
+      expect(r.code, r.err).toBe(0);
+      expect(await red(join(dir, 'out2', 'a-1.png'))).toBeGreaterThan(dark + 30); // ev=1 from --set, the row only set the mode
+      // the same variable in both: the row wins
+      const both = await run([...base(dir), '--set', 'ev=3', '--rows', join(dir, 'rows.csv'), '-o', join(dir, 'out3'), join(dir, 'in', 'a.png')]);
+      expect(both.code, both.err).toBe(0);
+      expect(await red(join(dir, 'out3', 'a-1.png'))).toBe(dark);
+    });
+
+    it('--rows can name the photo in a column named like the input, and --name-column picks the name column', async () => {
+      const dir = await withTemplate();
+      await writeFile(join(dir, 'rows.csv'), `photo,file,ev\n${join(dir, 'in', 'a.png')},one,0\n${join(dir, 'in', 'b.png')},two,0\n`);
+      const r = await run([...base(dir), '--rows', join(dir, 'rows.csv'), '--name-column', 'file']);
+      expect(r.err).toBe('');
+      expect(r.code).toBe(0);
+      expect((await readdir(join(dir, 'out'))).sort()).toEqual(['one.png', 'two.png']);
+      const both = await run([...base(dir), '--rows', join(dir, 'rows.csv'), join(dir, 'in'), '--name-column', 'file']);
+      expect(both.code).toBe(2);
+      expect(both.err).toContain('give the photos on the command line or in the rows, not both');
+    });
+
+    it('--rows checks every row up front, naming the line and what is wrong', async () => {
+      const dir = await withTemplate();
+      const rows = async (csv: string, message: string, code = 1) => {
+        await writeFile(join(dir, 'bad.csv'), csv);
+        const r = await run([...base(dir), '--rows', join(dir, 'bad.csv'), join(dir, 'in')]);
+        expect(r.code, csv).toBe(code);
+        expect(r.err, csv).toContain(message);
+        await expect(readdir(join(dir, 'out'))).rejects.toThrow();
+      };
+      await rows('ev\n0\n9\n', 'line 3: variable "ev": 9 is above the maximum 3');
+      await rows('ev,colour\n0,red\n', 'column "colour" is neither a variable (ev, mode) nor an input (photo) nor the name column', 2);
+      await rows('output,ev\n../x,0\n', 'line 2: the name "../x" must not contain a path', 1);
+      await rows('output,ev\nsame,0\nsame,1\n', 'line 3: the name "same" was already used on line 2', 1);
+      await rows('a,a\n1,2\n', 'column "a" is named twice', 2);
+      const missing = await run([...base(dir), '--rows', join(dir, 'nope.csv'), join(dir, 'in')]);
+      expect(missing.code).toBe(1);
+      expect(missing.err).toContain('cannot read the rows file');
+    });
+
+    it('applies the same values to a sidecar that is a template, and refuses --rows with watch', async () => {
+      const dir = await workspace();
+      await writeFile(join(dir, 'in', 'a.png.rullino.json'), JSON.stringify(template));
+      const r = await run(['render', join(dir, 'in', 'a.png'), '-o', join(dir, 'out'), '--backend', 'cpu', '--set', 'ev=-1']);
+      expect(r.code, r.err).toBe(0);
+      expect(await red(join(dir, 'out', 'a.png'))).toBeLessThan(170);
+      const w = await run(['watch', join(dir, 'in'), '-o', join(dir, 'w'), '--rows', join(dir, 'x.csv')]);
+      expect(w.code).toBe(2);
+      expect(w.err).toContain('--rows is for render');
+    });
+  });
 });

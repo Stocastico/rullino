@@ -2,9 +2,10 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { detectFormat, readExif, readIptc, readMetadata, readXmpEdit } from '@rullino/codecs';
-import { formatCube, parse3dl, parseCube, parseEdit, serializeChain } from '@rullino/core';
+import { describeTemplate, formatCube, parse3dl, parseCube, parseEdit, resolveTemplate, serializeChain, type VariableDef } from '@rullino/core';
 import { curves, filters, parseAcv } from '@rullino/filters';
 import { importLightroomPreset, lookEdit, looks, resolveLookLut } from '@rullino/presets';
+import { parseRows } from './csv';
 import { createRenderer } from './renderer';
 
 /** Where the CLI writes: injected so tests read what a user would see. */
@@ -19,8 +20,9 @@ const USAGE = `rullino: render an edit document onto photos (the server half of 
 
 usage:
   rullino render (--edit <edit.json> | --look <id>) <photo or folder>... [options]
+  rullino render --edit <template.json> --set name=value ... [--rows data.csv] <photo or folder>...
   rullino watch <folder> -o <out>    render the folder, then every photo that appears or changes (--edit / --look, or sidecars)
-  rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid)
+  rullino validate <edit.json>...    check edit documents without rendering anything (exit 1 if one is invalid; --set checks values too)
   rullino import <file>...           convert Lightroom / Camera Raw presets (.xmp) and Photoshop curves (.acv) to edit documents (-o folder), listing what was approximated or dropped
   rullino lut <file.3dl|.cube>...    convert LUTs to .cube files (-o folder)
   rullino diff <a> <b>               compare two images channel by channel (exit 1 if they differ beyond --tolerance)
@@ -37,6 +39,9 @@ options:
       --strip-metadata[=gps,personal]
                          leave the photos' metadata out (all of it but the colour profile), or only
                          GPS and / or personal fields (default: keep everything, as the document says)
+      --set <name=value>  give a template variable a value (repeat it): a number, true / false, an option, or r,g,b
+      --rows <data.csv>   render every photo once per row; the first line names the columns, a column is a variable (or the
+                          document's input, to name the photo), and the "output" column (or --name-column <column>) names the file
       --tolerance <abs[,rel]>
                          for diff: a channel agrees when |a - b| <= abs + rel * |b|, on a 0-1 scale
                          (one 8-bit level is 0.0039; default 0,0: identical)
@@ -65,6 +70,9 @@ const parse = (args: string[]) =>
       backend: { type: 'string' },
       threads: { type: 'string' },
       tolerance: { type: 'string' },
+      set: { type: 'string', multiple: true },
+      rows: { type: 'string' },
+      'name-column': { type: 'string' },
       'strip-metadata': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -84,7 +92,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       return 0;
     }
     if (command === 'info') return await info(inputs, io);
-    if (command === 'validate') return await validate(inputs, io);
+    if (command === 'validate') return await validate(inputs, io, values.set);
     if (command === 'watch') return await watch(values, inputs, io);
     if (command === 'diff') return await diff(inputs, values.tolerance, io);
     if (command === 'lut') return await convertLuts(inputs, values.out ?? DEFAULT_OUT, io);
@@ -187,7 +195,7 @@ async function convertLuts(files: string[], outDir: string, io: CliIo): Promise<
 }
 
 /** `rullino validate <edit.json>...`: parses each document as `render` would, with the built-in filters and looks, and reads no photo. */
-async function validate(files: string[], io: CliIo): Promise<number> {
+async function validate(files: string[], io: CliIo, set?: string[]): Promise<number> {
   if (files.length === 0) throw new UsageError('give at least one edit document: rullino validate <edit.json>...');
   let failed = 0;
   for (const file of files) {
@@ -204,8 +212,9 @@ async function validate(files: string[], io: CliIo): Promise<number> {
       } catch (e) {
         throw new Error(`not valid JSON (${(e as Error).message})`);
       }
-      parseEdit(doc, { filters, resolveLut: resolveLookLut });
+      parseEdit(resolveText(doc as Doc, parseSet(set), {}), { filters, resolveLut: resolveLookLut });
       io.out(`${file}: ok`);
+      for (const name of describeTemplate(doc).unused) io.out(`${file}: variable "${name}" is not used`);
     } catch (e) {
       failed++;
       io.err(`${file}: ${(e as Error).message}`);
@@ -216,6 +225,95 @@ async function validate(files: string[], io: CliIo): Promise<number> {
 
 type Values = ReturnType<typeof parse>['values'];
 type Doc = Record<string, unknown>;
+
+/** `--set name=value` (repeatable) as text by name; the value is read by the variable's type when a document uses it. */
+function parseSet(set: string[] | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const item of set ?? []) {
+    const at = item.indexOf('=');
+    if (at < 1) throw new UsageError(`--set takes name=value, got ${JSON.stringify(item)}`);
+    out[item.slice(0, at)] = item.slice(at + 1);
+  }
+  return out;
+}
+
+/** The text of a value read by the variable's type (a number, true / false, an option, r,g,b). */
+function typed(name: string, def: VariableDef, text: string): unknown {
+  const where = `variable "${name}"`;
+  switch (def.type) {
+    case 'number': {
+      const n = Number(text);
+      if (text.trim() === '' || !Number.isFinite(n)) throw new Error(`${where}: ${JSON.stringify(text)} is not a number`);
+      return n;
+    }
+    case 'boolean':
+      if (text !== 'true' && text !== 'false') throw new Error(`${where}: ${JSON.stringify(text)} is not true or false`);
+      return text === 'true';
+    case 'colour': {
+      const parts = text.split(',').map((x) => (x.trim() === '' ? Number.NaN : Number(x)));
+      if (parts.length !== 3 || !parts.every(Number.isFinite)) throw new Error(`${where}: must be r,g,b (three numbers from 0 to 1, comma-separated), got ${JSON.stringify(text)}`);
+      return parts;
+    }
+    default:
+      return text;
+  }
+}
+
+/** A template with the `--set` values (and a row's) filled in: an ordinary document. Variables a document does not have are reported by name. */
+function resolveText(doc: Doc, set: Record<string, string>, row: Record<string, string>): Doc {
+  const { variables } = describeTemplate(doc);
+  const values = Object.fromEntries(Object.entries({ ...set, ...row }).map(([k, v]) => [k, variables[k] ? typed(k, variables[k], v) : v]));
+  return resolveTemplate(doc, values) as Doc;
+}
+
+/** One row of `--rows`: the variables it sets, the name of its file and the photo it names. */
+interface RowPlan {
+  readonly line: number;
+  readonly index: number;
+  readonly variables: Record<string, string>;
+  readonly name?: string;
+  readonly photo?: string;
+}
+
+/** Reads and checks the `--rows` file against the document (when there is one): every column is a variable, the input or the name column. */
+async function readRows(file: string, nameColumn: string | undefined, doc: Doc | undefined): Promise<RowPlan[]> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    throw new Error(`cannot read the rows file ${file}: ${(e as Error).message}`);
+  }
+  let rows;
+  try {
+    rows = parseRows(text);
+  } catch (e) {
+    throw new UsageError(`${file}: ${(e as Error).message}`);
+  }
+  const columns = Object.keys(rows[0]!.cells);
+  const nameName = nameColumn ?? 'output';
+  if (nameColumn !== undefined && !columns.includes(nameColumn)) throw new UsageError(`--name-column ${JSON.stringify(nameColumn)}: the rows have no such column (columns: ${columns.join(', ')})`);
+  const inputs = doc && typeof doc.inputs === 'object' && doc.inputs !== null ? Object.keys(doc.inputs) : [];
+  const photoColumn = inputs.length === 1 && columns.includes(inputs[0]!) ? inputs[0] : undefined;
+  if (doc) {
+    const known = Object.keys(describeTemplate(doc).variables);
+    for (const column of columns)
+      if (column !== nameName && column !== photoColumn && !known.includes(column))
+        throw new UsageError(`column ${JSON.stringify(column)} is neither a variable (${known.join(', ') || 'none'}) nor an input (${inputs.join(', ') || 'none'}) nor the name column`);
+  }
+  const used = new Map<string, number>();
+  return rows.map(({ line, cells }, i) => {
+    const name = cells[nameName]?.trim() || undefined;
+    if (name !== undefined) {
+      if (/[\\/]/.test(name) || name === '.' || name === '..') throw new Error(`line ${line}: the name ${JSON.stringify(name)} must not contain a path`);
+      const before = used.get(name);
+      if (before !== undefined) throw new Error(`line ${line}: the name ${JSON.stringify(name)} was already used on line ${before}`);
+      used.set(name, line);
+    }
+    const variables = Object.fromEntries(Object.entries(cells).filter(([k]) => k !== nameName && k !== photoColumn));
+    const photo = photoColumn ? cells[photoColumn] : undefined;
+    return { line, index: i + 1, variables, ...(name ? { name } : {}), ...(photo ? { photo } : {}) };
+  });
+}
 
 /** What `render` and `watch` share: the default edit, the command-line output settings, the renderer's options. */
 async function plan(values: Values) {
@@ -241,8 +339,10 @@ async function plan(values: Values) {
   }
   const longSide = number('long-side', values['long-side'], 1, 1e6);
   if (values.format !== undefined && !['png', 'jpeg', 'webp'].includes(values.format)) throw new UsageError(`--format must be png, jpeg or webp, got "${values.format}"`);
-  /** A document with the command line's output settings on top of its own, checked as `render` will read it. */
-  const finish = (doc: Doc): Doc => {
+  const setText = parseSet(values.set);
+  /** A document with the template's values filled in and the command line's output settings on top of its own, checked as `render` will read it. */
+  const finish = (template: Doc, row?: RowPlan): Doc => {
+    const doc = resolveText(template, setText, row?.variables ?? {});
     const out: Doc = {
       ...doc,
       output: {
@@ -259,7 +359,16 @@ async function plan(values: Values) {
   };
   // Fail on a bad document once, before any file is read.
   const defaultEdit = fallback && finish(fallback);
-  return { backend: backend as 'auto' | 'gpu' | 'cpu', threads, defaultEdit, finish, outDir: values.out ?? DEFAULT_OUT };
+  const rows = values.rows === undefined ? undefined : await readRows(values.rows, values['name-column'], fallback);
+  if (fallback && rows)
+    for (const row of rows) {
+      try {
+        finish(fallback, row);
+      } catch (e) {
+        throw new Error(`line ${row.line}: ${(e as Error).message}`);
+      }
+    }
+  return { backend: backend as 'auto' | 'gpu' | 'cpu', threads, defaultDoc: fallback, defaultEdit, finish, rows, outDir: values.out ?? DEFAULT_OUT };
 }
 
 async function readDocument(file: string, what: string): Promise<Doc> {
@@ -286,35 +395,53 @@ async function collectPhotos(inputs: string[]): Promise<string[]> {
   return photos;
 }
 
+/** One render: a photo, and the row of `--rows` that sets the template's variables for it. */
+interface Job {
+  readonly photo: string;
+  readonly row?: RowPlan;
+}
+
+/** What a job's file is called, without the extension: a row's name, else the photo's name with the row's name or number. */
+function outputName(job: Job, single: boolean): string {
+  const base = basename(job.photo, extname(job.photo));
+  const { row } = job;
+  if (!row) return base;
+  if (row.name === undefined) return `${base}-${row.index}`;
+  return row.photo !== undefined || single ? row.name : `${base}-${row.name}`;
+}
+
 /**
- * Renders photos one after the other and reports each. A photo's own edit (its sidecar, `<photo>.rullino.json`) wins over the
+ * Renders jobs one after the other and reports each. A photo's own edit (its sidecar, `<photo>.rullino.json`) wins over the
  * default one; a photo with neither is skipped with a message. Returns how many were written and how many failed.
  */
-async function renderBatch(photos: string[], all: string[], p: Awaited<ReturnType<typeof plan>>, renderer: Awaited<ReturnType<typeof createRenderer>>, targets: Map<string, string>, io: CliIo) {
+async function renderBatch(jobs: Job[], all: string[], p: Awaited<ReturnType<typeof plan>>, renderer: Awaited<ReturnType<typeof createRenderer>>, targets: Map<string, string>, io: CliIo) {
   let failed = 0;
   let done = 0;
-  for (const photo of photos) {
+  const single = new Set(jobs.map((j) => j.photo)).size === 1;
+  for (const job of jobs) {
+    const { photo } = job;
+    const who = job.row ? `${photo} (line ${job.row.line})` : photo;
     try {
-      let edit = p.defaultEdit;
+      let edit = job.row && p.defaultDoc ? p.finish(p.defaultDoc, job.row) : p.defaultEdit;
       const sidecar = sidecarOf(photo);
-      if (await isFile(sidecar)) edit = p.finish(await readDocument(sidecar, 'the sidecar'));
+      if (await isFile(sidecar)) edit = p.finish(await readDocument(sidecar, 'the sidecar'), job.row);
       if (!edit) {
         io.out(`${photo}: skipped (no sidecar ${basename(sidecar)} and no --edit or --look)`);
         continue;
       }
       const rendered = await renderer.render(await readFile(photo), edit);
-      const target = join(p.outDir, `${basename(photo, extname(photo))}.${rendered.format === 'jpeg' ? 'jpg' : rendered.format}`);
+      const target = join(p.outDir, `${outputName(job, single)}.${rendered.format === 'jpeg' ? 'jpg' : rendered.format}`);
       const resolved = resolve(target);
       if (all.some((q) => resolve(q) === resolved)) throw new Error(`would overwrite the input ${target}: pick another folder with -o`);
       const other = targets.get(resolved);
-      if (other !== undefined && other !== photo) throw new Error(`${target} was already written for ${other}: two photos have the same name`);
-      targets.set(resolved, photo);
+      if (other !== undefined && other !== who) throw new Error(`${target} was already written for ${other}: two photos have the same name`);
+      targets.set(resolved, who);
       await writeFile(target, rendered.bytes);
-      io.out(`${photo} -> ${target}`);
+      io.out(`${who} -> ${target}`);
       done++;
     } catch (e) {
       failed++;
-      io.err(`${photo}: ${(e as Error).message}`);
+      io.err(`${who}: ${(e as Error).message}`);
     }
   }
   return { done, failed };
@@ -326,8 +453,13 @@ function startRenderer(p: Awaited<ReturnType<typeof plan>>, io: CliIo) {
 
 async function render(values: Values, inputs: string[], io: CliIo): Promise<number> {
   const p = await plan(values);
-  const photos = await collectPhotos(inputs);
+  const fromRows = p.rows?.some((r) => r.photo !== undefined) ?? false;
+  if (fromRows && inputs.length > 0) throw new UsageError('give the photos on the command line or in the rows, not both');
+  const photos = fromRows ? [...new Set(p.rows!.map((r) => r.photo).filter((f): f is string => f !== undefined))] : await collectPhotos(inputs);
   if (photos.length === 0) throw new UsageError('no input photos (give files or a folder with images in it)');
+  if (fromRows && p.rows!.some((r) => r.photo === undefined)) throw new UsageError('every row needs its photo (the column is empty on some line)');
+  for (const f of fromRows ? photos : []) if (!(await isFile(f))) throw new Error(`${f}: no such file`);
+  const jobs: Job[] = p.rows ? (fromRows ? p.rows.map((row) => ({ photo: row.photo!, row })) : photos.flatMap((photo) => p.rows!.map((row) => ({ photo, row })))) : photos.map((photo) => ({ photo }));
   if (!p.defaultEdit) {
     // Without --edit / --look every photo needs a sidecar: say so before starting.
     const missing = (await Promise.all(photos.map(async (f) => ((await isFile(sidecarOf(f))) ? undefined : f)))).filter((f) => f !== undefined);
@@ -339,7 +471,7 @@ async function render(values: Values, inputs: string[], io: CliIo): Promise<numb
     io.out(`Rendering on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : `the CPU${renderer.reason ? ` (${renderer.reason})` : ''}`}`);
     await mkdir(p.outDir, { recursive: true });
     const started = performance.now();
-    const { done, failed } = await renderBatch(photos, photos, p, renderer, new Map(), io);
+    const { done, failed } = await renderBatch(jobs, photos, p, renderer, new Map(), io);
     io.out(`${done} photo${done === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)} s${failed ? `, ${failed} failed` : ''}`);
     return failed ? 1 : 0;
   } finally {
@@ -355,6 +487,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
   if (inputs.length !== 1) throw new UsageError('give one folder: rullino watch <folder> -o <out> [--edit <file.json> | --look <id>]');
   const folder = inputs[0]!;
   if (!(await stat(folder).catch(() => undefined))?.isDirectory()) throw new UsageError(`${folder}: not a folder`);
+  if (values.rows !== undefined) throw new UsageError('--rows is for render: watch renders each photo once');
   const p = await plan(values);
   if (resolve(p.outDir) === resolve(folder)) throw new UsageError('the output folder must not be the watched one');
   const renderer = await startRenderer(p, io);
@@ -363,7 +496,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
     await mkdir(p.outDir, { recursive: true });
     const targets = new Map<string, string>();
     const everything = async () => (await collectPhotos([folder])).filter((f) => !f.endsWith('.rullino.json'));
-    await renderBatch(await everything(), await everything(), p, renderer, targets, io);
+    await renderBatch((await everything()).map((photo) => ({ photo })), await everything(), p, renderer, targets, io);
 
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -376,7 +509,7 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
       running = running.then(async () => {
         const existing: string[] = [];
         for (const f of batch) if (await isFile(f)) existing.push(f);
-        await renderBatch(existing, await everything(), p, renderer, targets, io);
+        await renderBatch(existing.map((photo) => ({ photo })), await everything(), p, renderer, targets, io);
       });
     };
     const { watch: fsWatch } = await import('node:fs');

@@ -13,6 +13,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 
 ### Added
 
+- **core, node**: templates (#190, RFC `docs/design/templates.md`): a v3 edit document can have `variables` (number, boolean, enum, colour, with limits, defaults and labels) used as `{ "$var": "name" }`; `resolveTemplate` and `describeTemplate` in `@rullino/core`, `parseEdit` renders a template with its defaults, and the JSON Schema knows both. The CLI took `--set name=value`, `--rows data.csv` (one output per row) and `--name-column`, and `validate --set`.
 - **mcp**: `@rullino/mcp`, a local MCP server over the `rullino` command (`npx @rullino/mcp`): tools `render`, `validate`, `looks`, `info` and `diff` over stdio, no network (#199). `@rullino/node` gained an unstable `./internal` subpath exporting `runCli` for it.
 - **CLI**: `rullino diff <a> <b> [--tolerance abs[,rel]]` compares two images in 8 bits, alpha included (a channel agrees when `|a - b| <= abs + rel * |b|` on a 0–1 scale): the parity check for anyone, with the count of pixels beyond the tolerance and the worst difference's place; exit code 1 when they differ (#199).
 - **filters**: fast CPU path for *Morphology* (790 → 357 ms at 1024×768, radius 2; exact, as min / max do not depend on order), which closes the round (#127).
