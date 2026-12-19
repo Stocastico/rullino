@@ -4,8 +4,8 @@
 import { ParseError } from './parse-error';
 import { isObject } from './serialize';
 
-export const VARIABLE_TYPES = ['number', 'boolean', 'enum', 'colour'] as const;
-export type VariableType = (typeof VARIABLE_TYPES)[number];
+export type VariableType = 'number' | 'boolean' | 'enum' | 'colour';
+const VARIABLE_TYPES: readonly VariableType[] = ['number', 'boolean', 'enum', 'colour'];
 
 /** A variable as the document declares it. */
 export interface VariableDef {
