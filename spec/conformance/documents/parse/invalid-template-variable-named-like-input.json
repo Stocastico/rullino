@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "variables": {
+    "main": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "inputs": {
+    "main": {}
+  },
+  "nodes": [
+    {
+      "id": "out",
+      "from": "main",
+      "steps": []
+    }
+  ]
+}

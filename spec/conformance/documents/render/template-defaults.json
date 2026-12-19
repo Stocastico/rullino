@@ -1,0 +1,55 @@
+{
+  "version": 3,
+  "variables": {
+    "ev": {
+      "type": "number",
+      "min": -3,
+      "max": 3,
+      "default": 0.8,
+      "label": "Exposure"
+    },
+    "strength": {
+      "type": "number",
+      "min": 0,
+      "max": 1,
+      "default": 0.6,
+      "label": "Strength"
+    }
+  },
+  "inputs": {
+    "main": {}
+  },
+  "nodes": [
+    {
+      "id": "graded",
+      "from": "main",
+      "steps": [
+        {
+          "filter": "exposure",
+          "params": {
+            "ev": {
+              "$var": "ev"
+            }
+          }
+        },
+        {
+          "filter": "saturation",
+          "params": {
+            "amount": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "id": "out",
+      "kind": "mix",
+      "from": [
+        "main",
+        "graded"
+      ],
+      "amount": {
+        "$var": "strength"
+      }
+    }
+  ]
+}
