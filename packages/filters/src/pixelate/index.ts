@@ -51,5 +51,27 @@ export const pixelate = defineFilter({
       }
     return out;
   },
+  fast: (src, { size }, _mask, region) => {
+    const { width: w, height: h } = src;
+    const [top, full] = [region?.y0 ?? 0, region?.fullHeight ?? h];
+    const out = createImage(w, h);
+    const mean = new Float64Array(4);
+    // One mean per cell, written over the whole cell; the sums run in the reference's order, so the result is the same bit for bit.
+    for (let cellTop = Math.floor(top / size) * size; cellTop < top + h; cellTop += size) {
+      const [y0, y1] = [Math.max(0, cellTop - top), Math.min(h, Math.min(cellTop + size, full) - top)];
+      if (y1 <= y0) continue;
+      for (let x0 = 0; x0 < w; x0 += size) {
+        const x1 = Math.min(x0 + size, w);
+        const n = (x1 - x0) * (y1 - y0);
+        for (let c = 0; c < 4; c++) {
+          let acc = 0;
+          for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) acc += src.data[(j * w + i) * 4 + c]!;
+          mean[c] = acc / n;
+        }
+        for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) for (let c = 0; c < 4; c++) out.data[(j * w + i) * 4 + c] = mean[c]!;
+      }
+    }
+    return out;
+  },
   tolerance: { abs: 1e-3, rel: 2 ** -9 },
 });

@@ -1,5 +1,6 @@
 import { createImage, defineFilter, linearToSrgb, luminance, srgbToLinear, type LinearImage } from '@rullino/core';
 import { clampLoad } from '../convolution';
+import { lumPlane } from '../fast';
 
 /** sRGB-encoded luminance of the straight colour at (x, y), clamped to the edge; 0 if transparent. */
 function lum(img: LinearImage, x: number, y: number): number {
@@ -68,6 +69,32 @@ fn run(xy: vec2i, p: Params) -> vec4f {
         const e = mode === 'color' && a > 0 ? [0, 1, 2].map((c) => linearToSrgb(src.data[i + c]! / a) + relief) : [0.5 + relief, 0.5 + relief, 0.5 + relief];
         out.data.set([...e.map((v) => srgbToLinear(Math.min(1, Math.max(0, v))) * a), a], i);
       }
+    return out;
+  },
+  fast: (src, { angle, strength, distance: d, mode }) => {
+    const { width: W, height: H } = src;
+    const out = createImage(W, H);
+    const t = (angle * Math.PI) / 180;
+    const [cos, sin] = [Math.cos(t), Math.sin(t)];
+    const L = lumPlane(src);
+    const clamp = (v: number, n: number) => (v < 0 ? 0 : v >= n ? n - 1 : v);
+    for (let y = 0; y < H; y++) {
+      const rUp = clamp(y - d, H) * W;
+      const rDown = clamp(y + d, H) * W;
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        const gx = (L[row + clamp(x + d, W)]! - L[row + clamp(x - d, W)]!) * 0.5;
+        const gy = (L[rDown + x]! - L[rUp + x]!) * 0.5;
+        const relief = strength * (gx * cos - gy * sin);
+        const i = (row + x) * 4;
+        const a = src.data[i + 3]!;
+        for (let c = 0; c < 3; c++) {
+          const v = mode === 'color' && a > 0 ? linearToSrgb(src.data[i + c]! / a) + relief : 0.5 + relief;
+          out.data[i + c] = srgbToLinear(v < 0 ? 0 : v > 1 ? 1 : v) * a;
+        }
+        out.data[i + 3] = a;
+      }
+    }
     return out;
   },
   tolerance: { abs: 2e-3, rel: 2e-3 },
