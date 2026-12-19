@@ -15,6 +15,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 
 - **mcp**: `@rullino/mcp`, a local MCP server over the `rullino` command (`npx @rullino/mcp`): tools `render`, `validate`, `looks`, `info` and `diff` over stdio, no network (#199). `@rullino/node` gained an unstable `./internal` subpath exporting `runCli` for it.
 - **CLI**: `rullino diff <a> <b> [--tolerance abs[,rel]]` compares two images in 8 bits, alpha included (a channel agrees when `|a - b| <= abs + rel * |b|` on a 0–1 scale): the parity check for anyone, with the count of pixels beyond the tolerance and the worst difference's place; exit code 1 when they differ (#199).
+- **filters**: fast CPU path for *Morphology* (790 → 357 ms at 1024×768, radius 2; exact, as min / max do not depend on order), which closes the round (#127).
 - **filters**: fast CPU path for *Sketch* (688 → 188 ms): one plane instead of four identical channels, same arithmetic and order as the reference (#127).
 - **filters**: fast CPU paths for *Pixelate* (599 → 21 ms at 1024×768: one mean per cell) and *Emboss* (405 → 151 ms), bit for bit as the references (#127).
 - **CLI**: sidecars and `rullino watch` (#199). A photo's `<photo>.rullino.json` is its own edit document and wins over `--edit` / `--look` (without either, photos with no sidecar are skipped); `rullino watch <folder> -o <out>` renders the folder and then every photo that appears or changes, or whose sidecar does, until Ctrl+C.
