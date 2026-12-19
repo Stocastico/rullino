@@ -1,6 +1,6 @@
 # RFC: templates — variables in an edit document, `--set` and `--rows`
 
-> **Status: draft (19 Dec 2026)**, issue [#190](https://github.com/Stocastico/rullino/issues/190). Nothing is built. §7 lists the questions that need the maintainer's answer before code.
+> **Status: accepted (19 Dec 2026), built**, issue [#190](https://github.com/Stocastico/rullino/issues/190). The maintainer accepted every proposal of §7. Deviations found while building: `renderer.render` takes one image, so `--set` binds variables only (a row column named like the document's one input gives the photo's path), and an output is named `<name>` when the row names its photo or one photo is given, else `<photo>-<name>`, and `<photo>-<row number>` with no name.
 
 ## 1. Problem
 

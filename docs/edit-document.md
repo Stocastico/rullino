@@ -189,6 +189,30 @@ A version 3 document names its **inputs** (the images it needs) and lists **node
 
 Lengths in pixels (`sigma` above) are pixels of the image the node reads: after the resize, of the 1600 px picture. Version 3 documents are checked by `parseEdit`, which reads every version; `parseChain` reads the ones that are a single chain on a single input. [`spec/`](../spec/README.md) has the conformance suite: documents that must be accepted or refused, and documents with their expected pixels.
 
+## Templates: variables
+
+A version 3 document can say which values are meant to change. `variables` names them, with a type and limits; a use is the object `{ "$var": "name" }` in place of a value (a step's param, a mask's field, `amount`, `longSide`, `scale`, `output.quality`; never an id, a `filter`, a `kind` or a `from`).
+
+```json graph
+{
+  "version": 3,
+  "variables": {
+    "strength": { "type": "number", "min": -3, "max": 3, "default": 0.5, "label": "Exposure" },
+    "width": { "type": "number", "min": 16, "integer": true, "default": 1600, "label": "Long side" }
+  },
+  "inputs": { "photo": {} },
+  "nodes": [
+    { "id": "grade", "from": "photo", "steps": [{ "filter": "exposure", "params": { "ev": { "$var": "strength" } } }] },
+    { "id": "web", "kind": "resize", "from": "grade", "longSide": { "$var": "width" } }
+  ],
+  "output": { "node": "web", "format": "jpeg" }
+}
+```
+
+Types: `number` (`min`, `max`, `integer`), `boolean`, `enum` (`options`, strings) and `colour` (`[r, g, b]` in 0 to 1). A variable name follows the rules of an input's and must not be one. `parseEdit` renders a template with its defaults, so every tool opens one; `resolveTemplate(doc, { strength: 1 })` returns the plain document for other values and says which variable is unknown, missing or out of range. `describeTemplate(doc)` lists the variables (for a form) and the ones nothing uses. Values are never interpolated into text: a string `"$var"` is just a string.
+
+From a shell: `rullino render --edit template.json --set strength=1 photos/`, or `--rows data.csv` for one output per row (the first line names the columns; a column is a variable, or the document's input to name the photo; the `output` column, or `--name-column`, names the file). The whole file is checked before the first photo is read. `rullino validate template.json --set strength=9` checks values without rendering.
+
 ## Errors
 
 `parseEdit` and `parseChain` (and so every renderer) validate a whole document before rendering anything, and say which node, step and parameter is wrong. Everything wrong with a document is thrown as a `ParseError` (exported by `@rullino/core`), so an application can tell a bad document (show the message to whoever wrote it) from a failure of rullino itself (any other error: a bug, please report it). Property tests feed the parsers random and mangled documents to keep it that way.
