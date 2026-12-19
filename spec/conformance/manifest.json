@@ -103,6 +103,29 @@
       "document": "documents/parse/invalid-version.json",
       "result": "invalid",
       "error": "version"
+    },
+    {
+      "id": "template-defaults",
+      "document": "documents/parse/template-defaults.json",
+      "result": "valid"
+    },
+    {
+      "id": "invalid-template-unknown-variable",
+      "document": "documents/parse/invalid-template-unknown-variable.json",
+      "result": "invalid",
+      "error": "no variable \"nope\""
+    },
+    {
+      "id": "invalid-template-default-out-of-range",
+      "document": "documents/parse/invalid-template-default-out-of-range.json",
+      "result": "invalid",
+      "error": "variable \"ev\": 5 is above the maximum 3"
+    },
+    {
+      "id": "invalid-template-variable-named-like-input",
+      "document": "documents/parse/invalid-template-variable-named-like-input.json",
+      "result": "invalid",
+      "error": "variable \"main\": the name is also an input"
     }
   ],
   "render": [
@@ -201,6 +224,18 @@
       "tolerance": {
         "abs": 0.003,
         "rel": 0.003
+      }
+    },
+    {
+      "id": "template-defaults",
+      "document": "documents/render/template-defaults.json",
+      "inputs": {
+        "main": "ramp"
+      },
+      "reference": "references/template-defaults.png",
+      "tolerance": {
+        "abs": 0.002,
+        "rel": 0.002
       }
     }
   ]

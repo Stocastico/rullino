@@ -1,0 +1,39 @@
+{
+  "version": 3,
+  "variables": {
+    "ev": {
+      "type": "number",
+      "min": -3,
+      "max": 3,
+      "default": 5,
+      "label": "Exposure"
+    },
+    "tone": {
+      "type": "enum",
+      "options": [
+        "warm",
+        "cool"
+      ],
+      "default": "warm"
+    }
+  },
+  "inputs": {
+    "main": {}
+  },
+  "nodes": [
+    {
+      "id": "out",
+      "from": "main",
+      "steps": [
+        {
+          "filter": "exposure",
+          "params": {
+            "ev": {
+              "$var": "ev"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
