@@ -33,6 +33,18 @@ const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 type Args = Record<string, unknown>;
 
+/** `set` (a template's values by variable name) as `--set name=value` pairs: numbers, booleans, strings, or [r, g, b] for a colour. */
+const setArgs = (a: Args): string[] => {
+  const v = a.set;
+  if (v === undefined) return [];
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ArgError('set must be an object of values by variable name');
+  return Object.entries(v).flatMap(([name, value]) => {
+    const ok = typeof value === 'number' ? Number.isFinite(value) : typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.length === 3 && value.every((x) => typeof x === 'number' && Number.isFinite(x)));
+    if (!ok) throw new ArgError(`set.${name} must be a number, true / false, a string, or three numbers [r, g, b]`);
+    return ['--set', `${name}=${Array.isArray(value) ? value.join(',') : String(value)}`];
+  });
+};
+
 /** A bad argument: reported to the model as a tool error that names the field, so it can correct the call. */
 class ArgError extends Error {}
 
@@ -86,6 +98,9 @@ const TOOLS: readonly Tool[] = [
         quality: { type: 'number', minimum: 0, maximum: 1, description: 'JPEG / WebP quality.' },
         longSide: { type: 'number', minimum: 1, description: 'Shrink so the long side is at most this many pixels (never enlarges).' },
         backend: { enum: ['auto', 'gpu', 'cpu'] },
+        set: { type: 'object', description: 'Values for the variables of a template document, by name: a number, true / false, an option (string) or [r, g, b] in 0 to 1.' },
+        rows: { type: 'string', description: 'Path of a CSV file with a header line: renders every photo once per row; a column is a variable, the document\'s input (to name the photo) or the file-name column.' },
+        nameColumn: { type: 'string', description: 'The rows column that names the output file (default "output").' },
         stripMetadata: { description: 'true strips all metadata but the colour profile; "gps", "personal" or "gps,personal" strips only those.', oneOf: [{ type: 'boolean' }, { type: 'string' }] },
       },
       required: ['photos'],
@@ -119,14 +134,27 @@ const TOOLS: readonly Tool[] = [
       if (strip === true) argv.push('--strip-metadata');
       else if (typeof strip === 'string' && strip !== '') argv.push(`--strip-metadata=${strip}`);
       else if (strip !== undefined && strip !== false) throw new ArgError('stripMetadata must be true or a string (gps, personal, gps,personal)');
+      argv.push(...setArgs(a));
+      const rows = str(a, 'rows');
+      if (rows) argv.push('--rows', rows);
+      const nameColumn = str(a, 'nameColumn');
+      if (nameColumn) argv.push('--name-column', nameColumn);
       return [...argv, ...photos];
     },
   },
   {
     name: 'validate',
     description: 'Check edit documents without rendering anything; reports the first problem of each file (unknown filter, bad parameter, cycle in the graph).',
-    inputSchema: { type: 'object', properties: { files: { ...files, description: 'Paths of edit documents.' } }, required: ['files'], additionalProperties: false },
-    argv: async (a) => ['validate', ...strings(a, 'files')],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        files: { ...files, description: 'Paths of edit documents.' },
+        set: { type: 'object', description: 'Values for the variables of template documents, checked against their types and limits.' },
+      },
+      required: ['files'],
+      additionalProperties: false,
+    },
+    argv: async (a) => ['validate', ...strings(a, 'files'), ...setArgs(a)],
   },
   {
     name: 'looks',
