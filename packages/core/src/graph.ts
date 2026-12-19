@@ -3,6 +3,7 @@
 // every node, sorts them (each after what it reads; ties in list order), rejects cycles and leaves
 // out what the output does not need. Rendering graphs is the executor's job (#175).
 import { asParseError, ParseError } from './parse-error';
+import { resolveTemplate } from './template';
 import type { Geometry } from './geometry';
 import type { Mask } from './mask';
 import type { Step } from './pipeline/chain';
@@ -75,7 +76,8 @@ export function migrateEdit(doc: unknown): EditDocument {
 }
 
 /** Validates a document of any version and turns it into a graph ready to render. */
-export function parseEdit(input: unknown, options: ParseOptions): EditGraph {
+export function parseEdit(raw: unknown, options: ParseOptions): EditGraph {
+  const input = resolveTemplate(raw); // a template renders with its defaults, so every tool opens one
   const legacy = isObject(input) && (input.version === 1 || input.version === 2);
   const doc = migrateEdit(input) as unknown as Record<string, unknown>;
 

@@ -1,4 +1,4 @@
-import { migrateEdit, parseChain, parseEdit, ParseError, serializeChain, type Filter, type Param, type Step } from '@rullino/core';
+import { migrateEdit, parseChain, parseEdit, ParseError, resolveTemplate, serializeChain, type Filter, type Param, type Step } from '@rullino/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { filters } from './index';
@@ -145,6 +145,46 @@ describe('edit document parsers', SLOW, () => {
         const v2 = { version: 2, steps: node.steps, ...(v3.output ? { output: v3.output } : {}) };
         expect(parseEdit(migrateEdit(v2), opts)).toEqual(parseEdit(v2, opts));
         expect(parseEdit(v2, opts)).toEqual(parseEdit(v3, opts));
+      }),
+      { numRuns: RUNS },
+    );
+  });
+});
+
+describe('templates (#190)', () => {
+  const base = (variables: unknown, use: unknown) => ({
+    version: 3,
+    variables,
+    inputs: { photo: {} },
+    nodes: [{ id: 'grade', from: 'photo', steps: [{ filter: 'exposure', params: { ev: use } }] }],
+  });
+  const returnsOrParseError = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ParseError);
+    }
+  };
+
+  it('resolveTemplate and parseEdit return or throw a ParseError on any variables, uses and values', SLOW, () => {
+    fc.assert(
+      fc.property(fc.jsonValue(), fc.jsonValue(), fc.dictionary(fc.string(), fc.jsonValue()), (variables, use, values) => {
+        returnsOrParseError(() => resolveTemplate(base(variables, { $var: use }), values));
+        returnsOrParseError(() => parseEdit(base(variables, { $var: use }), opts));
+        returnsOrParseError(() => parseEdit(base(variables, use), opts));
+      }),
+      { numRuns: RUNS },
+    );
+  });
+
+  it('a valid variable resolved with any in-range value gives that value, and resolving again changes nothing', SLOW, () => {
+    fc.assert(
+      fc.property(fc.double({ min: -5, max: 5, noNaN: true }), (ev) => {
+        const t = base({ ev: { type: 'number', min: -5, max: 5, default: 0 } }, { $var: 'ev' });
+        const once = resolveTemplate(t, { ev: Object.is(ev, -0) ? 0 : ev }) as { nodes: { steps: { params: { ev: number } }[] }[]; variables?: unknown };
+        expect(once.nodes[0]!.steps[0]!.params.ev).toBe(Object.is(ev, -0) ? 0 : ev);
+        expect(once.variables).toBeUndefined();
+        expect(resolveTemplate(once)).toBe(once);
       }),
       { numRuns: RUNS },
     );

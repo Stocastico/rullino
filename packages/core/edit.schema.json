@@ -138,7 +138,7 @@
             "data": {
               "type": "string",
               "contentEncoding": "base64",
-              "description": "width \u00d7 height bytes of coverage (0 to 255), row by row."
+              "description": "width × height bytes of coverage (0 to 255), row by row."
             },
             "invert": {
               "type": "boolean"
@@ -352,7 +352,14 @@
           "description": "Default png."
         },
         "quality": {
-          "$ref": "#/$defs/unit",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/unit"
+            },
+            {
+              "$ref": "#/$defs/varUse"
+            }
+          ],
           "description": "JPEG / WebP quality."
         },
         "bitDepth": {
@@ -372,8 +379,15 @@
           "description": "sRGB colour to flatten transparency onto (default white for JPEG)."
         },
         "longSide": {
-          "type": "integer",
-          "minimum": 1,
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/$defs/varUse"
+            }
+          ],
           "description": "Shrink so the long side is at most this many pixels; never enlarges."
         },
         "metadata": {
@@ -504,14 +518,21 @@
           "description": "Two inputs or nodes; the second is resampled to the first's size."
         },
         "amount": {
-          "$ref": "#/$defs/unit",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/unit"
+            },
+            {
+              "$ref": "#/$defs/varUse"
+            }
+          ],
           "description": "How much of the second, default 0.5."
         },
         "mask": {
           "$ref": "#/$defs/mask"
         }
       },
-      "description": "first + (second \u2212 first) \u00b7 amount \u00b7 mask, in premultiplied linear light."
+      "description": "first + (second − first) · amount · mask, in premultiplied linear light."
     },
     "resizeNode": {
       "type": "object",
@@ -532,14 +553,28 @@
           "$ref": "#/$defs/name"
         },
         "longSide": {
-          "type": "integer",
-          "minimum": 1,
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/$defs/varUse"
+            }
+          ],
           "description": "Shrink so the long side is at most this many pixels."
         },
         "scale": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 1,
+          "anyOf": [
+            {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            {
+              "$ref": "#/$defs/varUse"
+            }
+          ],
           "description": "Shrink by this factor."
         }
       },
@@ -633,6 +668,16 @@
         },
         "output": {
           "$ref": "#/$defs/outputV3"
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/variable"
+          },
+          "description": "Template variables (docs/design/templates.md): `{ \"$var\": name }` stands for a value anywhere in the document; defaults make the template render as it is."
         }
       }
     },
@@ -662,6 +707,82 @@
               },
               "uniqueItems": true
             }
+          }
+        }
+      ]
+    },
+    "varUse": {
+      "type": "object",
+      "required": [
+        "$var"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "$var": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "description": "A use of a variable declared in `variables`, in place of a value (never of an id, kind, filter, from or node)."
+    },
+    "variable": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "A knob of a template: typed, with limits; resolved before parsing.",
+      "properties": {
+        "type": {
+          "enum": [
+            "number",
+            "boolean",
+            "enum",
+            "colour"
+          ]
+        },
+        "default": {},
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "integer": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "enum"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "options": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "options"
+            ]
           }
         }
       ]

@@ -94,3 +94,41 @@ describe('edit.schema.json', () => {
     for (const doc of bad) expect(validate(doc), JSON.stringify(doc)).toBe(false);
   });
 });
+
+describe('edit.schema.json templates (#190)', () => {
+  const template = {
+    version: 3,
+    variables: {
+      amount: { type: 'number', min: 0, max: 1, default: 0.5, label: 'Strength' },
+      side: { type: 'number', integer: true, default: 2048 },
+      style: { type: 'enum', options: ['soft', 'hard'], default: 'soft' },
+      tint: { type: 'colour', default: [1, 0.5, 0] },
+      on: { type: 'boolean' },
+    },
+    inputs: { a: {}, b: {} },
+    nodes: [
+      { id: 'm', kind: 'mix', from: ['a', 'b'], amount: { $var: 'amount' } },
+      { id: 'r', kind: 'resize', from: 'm', longSide: { $var: 'side' } },
+      { id: 's', kind: 'resize', from: 'r', scale: { $var: 'amount' } },
+    ],
+    output: { quality: { $var: 'amount' }, longSide: { $var: 'side' } },
+  };
+
+  it('accepts a template and variable uses where a number stands', () => {
+    expect(validate(template), JSON.stringify(validate.errors)).toBe(true);
+  });
+
+  it('rejects bad variables and bad uses', () => {
+    const bad = [
+      { ...template, variables: { Bad: { type: 'number' } } },
+      { ...template, variables: { x: { type: 'text' } } },
+      { ...template, variables: { x: { type: 'enum' } } },
+      { ...template, variables: { x: { type: 'enum', options: ['a', 'a'] } } },
+      { ...template, variables: { x: { type: 'number', unit: 'px' } } },
+      { ...template, nodes: [{ id: 'm', kind: 'mix', from: ['a', 'b'], amount: { $var: 'Amount!' } }] },
+      { ...template, nodes: [{ id: 'm', kind: 'mix', from: ['a', 'b'], amount: { $var: 'a', extra: 1 } }] },
+      { ...template, nodes: [{ id: 'm', kind: 'mix', from: ['a', 'b'], amount: 7 }] },
+    ];
+    for (const doc of bad) expect(validate(doc), JSON.stringify(doc).slice(0, 120)).toBe(false);
+  });
+});
