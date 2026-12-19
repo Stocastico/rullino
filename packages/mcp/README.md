@@ -14,8 +14,8 @@ A local [Model Context Protocol](https://modelcontextprotocol.io) server over th
 
 | Tool | What it does |
 |---|---|
-| `render` | `photos` (files or folders) with one of `edit` (a path), `document` (the edit document inline) or `look` (an id); `out`, `format`, `quality`, `longSide`, `backend`, `stripMetadata`. A photo's own `<photo>.rullino.json` sidecar wins. |
-| `validate` | `files`: edit documents checked without rendering. |
+| `render` | `photos` (files or folders) with one of `edit` (a path), `document` (the edit document inline) or `look` (an id); `out`, `format`, `quality`, `longSide`, `backend`, `stripMetadata`; for a template document `set` (values by variable name), `rows` (a CSV path: one output per row) and `nameColumn`. A photo's own `<photo>.rullino.json` sidecar wins. |
+| `validate` | `files`: edit documents checked without rendering; `set` checks a template's values too. |
 | `looks` | the built-in looks. |
 | `info` | `photo`: format, camera, date, GPS, profiles and the edit it was rendered with. |
 | `diff` | `a`, `b`, `tolerance`: a channel-by-channel comparison of two images (8-bit RGBA). |

@@ -79,6 +79,24 @@ describe('mcp server', () => {
     expect(existsSync(seen[0]!)).toBe(false);
   });
 
+  it('maps a template\'s values (set) and a rows file to --set, --rows and --name-column', async () => {
+    const r = fakeRunner();
+    const server = createMcpServer({ run: r.run });
+    await ask(server, 'tools/call', { name: 'render', arguments: { photos: ['a.jpg'], edit: 't.json', set: { ev: 0.5, on: false, mode: 'grey', tint: [1, 0.5, 0] }, rows: 'r.csv', nameColumn: 'file' } });
+    await ask(server, 'tools/call', { name: 'validate', arguments: { files: ['t.json'], set: { ev: 2 } } });
+    expect(r.calls).toEqual([
+      ['render', '--edit', 't.json', '--set', 'ev=0.5', '--set', 'on=false', '--set', 'mode=grey', '--set', 'tint=1,0.5,0', '--rows', 'r.csv', '--name-column', 'file', 'a.jpg'],
+      ['validate', 't.json', '--set', 'ev=2'],
+    ]);
+  });
+
+  it('rejects a set value that is not a number, boolean, string or three numbers', async () => {
+    const server = createMcpServer({ run: fakeRunner().run });
+    const bad = async (name: string, args: unknown) => ((await ask(server, 'tools/call', { name, arguments: args }))! as { result: { isError: boolean; content: { text: string }[] } }).result;
+    for (const set of [{ a: { x: 1 } }, { a: [1, 2] }, { a: null }, 'ev=1'])
+      expect((await bad('render', { photos: ['a.jpg'], edit: 'e.json', set })).content[0]!.text).toMatch(/set/);
+  });
+
   it('maps the other tools', async () => {
     const r = fakeRunner();
     const server = createMcpServer({ run: r.run });

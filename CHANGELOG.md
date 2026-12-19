@@ -13,6 +13,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, no
 
 ### Added
 
+- **mcp**: the `render` tool takes `set`, `rows` and `nameColumn` and `validate` takes `set`, for template documents (#190).
 - **spec**: conformance cases for templates (a template with defaults parses and renders; an unknown use, a default out of range and a variable named like an input are refused) (#190).
 - **core, node**: templates (#190, RFC `docs/design/templates.md`): a v3 edit document can have `variables` (number, boolean, enum, colour, with limits, defaults and labels) used as `{ "$var": "name" }`; `resolveTemplate` and `describeTemplate` in `@rullino/core`, `parseEdit` renders a template with its defaults, and the JSON Schema knows both. The CLI took `--set name=value`, `--rows data.csv` (one output per row) and `--name-column`, and `validate --set`.
 - **mcp**: `@rullino/mcp`, a local MCP server over the `rullino` command (`npx @rullino/mcp`): tools `render`, `validate`, `looks`, `info` and `diff` over stdio, no network (#199). `@rullino/node` gained an unstable `./internal` subpath exporting `runCli` for it.
