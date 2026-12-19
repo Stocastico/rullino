@@ -1,4 +1,4 @@
-import { createImage, defineFilter, linearToSrgb, luminance, srgbToLinear } from '@rullino/core';
+import { createImage, defineFilter, fromFloat16Array, linearToSrgb, luminance, srgbToLinear, toFloat16Array } from '@rullino/core';
 import { convolve1d, gaussianPass, gaussianReach, gaussianWeights, q16 } from '../convolution';
 
 /** Smallest blurred luminance divided by: keeps black areas from dividing by zero. */
@@ -69,6 +69,50 @@ fn run(xy: vec2i, p: Params) -> vec4f {
       const a = src.data[i + 3]!;
       const v = srgbToLinear(e) * a;
       out.data.set([v, v, v, a], i);
+    }
+    return out;
+  },
+  // The same arithmetic on one plane instead of four identical channels, in the reference's order
+  // (so the result is bit for bit the reference's: the golden hashes pin it).
+  fast: (src, { sigma, darkness }) => {
+    const { width: W, height: H } = src;
+    const half = (p: Float32Array) => fromFloat16Array(toFloat16Array(p));
+    const lum = new Float32Array(W * H);
+    for (let p = 0; p < W * H; p++) {
+      const i = p * 4;
+      const a = src.data[i + 3]!;
+      lum[p] = a > 0 ? linearToSrgb(luminance(src.data[i]! / a, src.data[i + 1]! / a, src.data[i + 2]! / a)) : 1;
+    }
+    const L = half(lum);
+    const w = gaussianWeights(sigma);
+    const r = (w.length - 1) / 2;
+    const alongX = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      for (let x = 0; x < W; x++) {
+        let acc = 0;
+        for (let k = -r; k <= r; k++) acc += w[k + r]! * L[row + (x + k < 0 ? 0 : x + k >= W ? W - 1 : x + k)]!;
+        alongX[row + x] = acc;
+      }
+    }
+    const bx = half(alongX);
+    const alongY = new Float32Array(W * H);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        let acc = 0;
+        for (let k = -r; k <= r; k++) acc += w[k + r]! * bx[(y + k < 0 ? 0 : y + k >= H ? H - 1 : y + k) * W + x]!;
+        alongY[y * W + x] = acc;
+      }
+    const blur = half(alongY);
+    const out = createImage(W, H);
+    for (let p = 0; p < W * H; p++) {
+      const e = Math.min(1, Math.max(L[p]!, 0) / Math.max(blur[p]!, MIN_BLUR)) ** darkness;
+      const a = src.data[p * 4 + 3]!;
+      const v = srgbToLinear(e) * a;
+      out.data[p * 4] = v;
+      out.data[p * 4 + 1] = v;
+      out.data[p * 4 + 2] = v;
+      out.data[p * 4 + 3] = a;
     }
     return out;
   },
