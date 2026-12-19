@@ -1,5 +1,6 @@
 import { createImage, defineFilter, type LinearImage } from '@rullino/core';
 import { clampLoad } from '../convolution';
+import { padEdge } from '../fast';
 
 const OPERATIONS = {
   erode: 'Erode',
@@ -50,6 +51,39 @@ const morphWgsl = (src: string, useMax: string) => /* wgsl */ `
     }
   }
   return v;`;
+
+/**
+ * {@link morphCpu} on an edge-padded copy: the element as one run of columns per row offset, no
+ * clamping or closures in the loops. Minimum and maximum are exact in any order, so the result is the reference's.
+ */
+function morphFast(src: LinearImage, max: boolean, shape: Shape, r: number): LinearImage {
+  const { width: w, height: h } = src;
+  const out = createImage(w, h);
+  const pad = padEdge(src, r);
+  const pw = w + 2 * r;
+  const half: number[] = [];
+  for (let dy = -r; dy <= r; dy++) {
+    let hw = -1;
+    for (let dx = 0; dx <= r; dx++) if (inside(shape, dx, dy, r)) hw = dx;
+    half.push(hw); // the elements are symmetric: -1 means the row is not part of it
+  }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let c = 0; c < 4; c++) {
+        let v = max ? -Infinity : Infinity;
+        for (let dy = 0; dy <= 2 * r; dy++) {
+          const hw = half[dy]!;
+          if (hw < 0) continue;
+          const row = ((y + dy) * pw + x + r) * 4 + c;
+          for (let dx = -hw; dx <= hw; dx++) {
+            const t = pad[row + dx * 4]!;
+            if (max ? t > v : t < v) v = t;
+          }
+        }
+        out.data[(y * w + x) * 4 + c] = v;
+      }
+  return out;
+}
 
 /**
  * Grey-level morphology per channel (as OpenCV does on colour images), on premultiplied values,
@@ -112,6 +146,32 @@ fn run(xy: vec2i, p: Params) -> vec4f {
     const op = operation as Operation;
     const erode = (img: LinearImage) => morphCpu(img, false, shape as Shape, radius);
     const dilate = (img: LinearImage) => morphCpu(img, true, shape as Shape, radius);
+    const diff = (a: LinearImage, b: LinearImage) => {
+      const out = createImage(src.width, src.height);
+      for (let i = 0; i < out.data.length; i++) out.data[i] = i % 4 === 3 ? src.data[i]! : a.data[i]! - b.data[i]!;
+      return out;
+    };
+    switch (op) {
+      case 'erode':
+        return erode(src);
+      case 'dilate':
+        return dilate(src);
+      case 'open':
+        return dilate(erode(src));
+      case 'close':
+        return erode(dilate(src));
+      case 'gradient':
+        return diff(dilate(src), erode(src));
+      case 'tophat':
+        return diff(src, dilate(erode(src)));
+      case 'blackhat':
+        return diff(erode(dilate(src)), src);
+    }
+  },
+  fast: (src, { operation, shape, radius }) => {
+    const op = operation as Operation;
+    const erode = (img: LinearImage) => morphFast(img, false, shape as Shape, radius);
+    const dilate = (img: LinearImage) => morphFast(img, true, shape as Shape, radius);
     const diff = (a: LinearImage, b: LinearImage) => {
       const out = createImage(src.width, src.height);
       for (let i = 0; i < out.data.length; i++) out.data[i] = i % 4 === 3 ? src.data[i]! : a.data[i]! - b.data[i]!;
