@@ -128,7 +128,7 @@ describe('resolveTemplate', () => {
 describe('parseEdit on a template', () => {
   it('renders a template with its defaults, so every tool opens one', () => {
     const graph = parseEdit(template(), options);
-    const step = (graph.nodes[0] as { steps: { params: { ev: number } }[] }).steps[0]!;
+    const step = (graph.nodes[0] as unknown as { steps: { params: { ev: number } }[] }).steps[0]!;
     expect(step.params.ev).toBe(0.5);
   });
 });
