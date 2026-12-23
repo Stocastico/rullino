@@ -4,7 +4,7 @@
 - **The library**: the open photo-development engine. One edit document (JSON, specified), previewed on the GPU in the browser, rendered the same (within a published tolerance) in Node and from the command line; codecs, colour management, HDR, RAW, masks, Lightroom-preset and LUT interop, an embeddable editor.
 - **rullino tools**: web pages that each do one job on your machine (apply a look to a folder, make a LUT, web-ready export, compare renders; Lightroom preset → LUT is there; later RAW batch develop), each ending with "the same in your code".
 
-Everything runs locally. No generative AI. Full proposal: [road-to-1.0.md](https://github.com/Stocastico/rullino/blob/main/docs/design/road-to-1.0.md). Tracking: [#165](https://github.com/Stocastico/rullino/issues/165). Status: **accepted** (15 Nov 2026); 0.8 is released and 0.9 is almost all in `main` (codecs, metadata, colour management and the HDR library part); the first pieces of 0.10 are there too: Lightroom preset import (library, `rullino import`, a tools page), `.3dl` and `.acv` readers, and the start of the conformance suite (`spec/`), open for comments.
+Everything runs locally. No generative AI. Full proposal: [road-to-1.0.md](https://github.com/Stocastico/rullino/blob/main/docs/design/road-to-1.0.md). Tracking: [#165](https://github.com/Stocastico/rullino/issues/165). Status: **accepted** (15 Nov 2026); 0.8 and 0.9 are released (0.9: codecs, metadata, colour management, the HDR library part, and the first pieces of 0.10: Lightroom preset import, `.3dl` and `.acv` readers, `<rullino-editor>`). In `main` for the next release: `rullino watch` and `diff`, sidecars, templates (variables in a document, one render per CSV row), the MCP server and more fast CPU paths. The conformance suite (`spec/`) is started and open for comments.
 
 | Release | Theme | Epic |
 |---|---|---|
@@ -19,7 +19,7 @@ Everything runs locally. No generative AI. Full proposal: [road-to-1.0.md](https
 
 ## Open RFCs
 
-[v3 graph #174](https://github.com/Stocastico/rullino/issues/174) · [colour management #181](https://github.com/Stocastico/rullino/issues/181) · [plugins #196](https://github.com/Stocastico/rullino/issues/196). To propose one, use the RFC issue form.
+[v3 graph #174](https://github.com/Stocastico/rullino/issues/174) · [colour management #181](https://github.com/Stocastico/rullino/issues/181) (both accepted) · [plugins #196](https://github.com/Stocastico/rullino/issues/196). To propose one, use the RFC issue form.
 
 ## What rullino will not do
 

@@ -1,6 +1,6 @@
 # Contributing to rullino
 
-Thanks for looking. The design and roadmap are in [PLAN.md](./PLAN.md); the working rules, decisions and known traps are in [CLAUDE.md](./CLAUDE.md) — read its **Rules** and **Traps** before a first change, they are short and each one cost time once.
+Thanks for looking. The design and roadmap are in [PLAN.md](./PLAN.md); the working rules are in [CLAUDE.md](./CLAUDE.md) (read its **Rules** before a first change); the reasons behind them are in [docs/dev/decisions.md](./docs/dev/decisions.md) and the known pitfalls in [docs/dev/traps.md](./docs/dev/traps.md).
 
 ## Setup
 
@@ -19,7 +19,7 @@ GPU tests run in headless Chromium on a software WebGPU (SwiftShader), so no GPU
 - **Zero runtime dependencies** in `packages/*`. ONNX Runtime is passed in by the caller.
 - **Public API changes are deliberate**: a new export goes into the package root and into its `api.test.ts`; plumbing goes into `./internal`.
 - **Generated files**: `docs/filters.md` is rewritten with `npx vitest run packages/filters -u` after changing a filter's schema. Do not edit it by hand.
-- **Record decisions**: a non-obvious choice gets a row in the `CLAUDE.md` Decisions table with its reason, and anything that bit you goes under Traps.
+- **Record decisions**: a non-obvious choice gets a row in `docs/dev/decisions.md` with its reason, and anything that bit you goes in `docs/dev/traps.md`.
 - Changing a `package.json` dependency field needs `pnpm install` and the updated `pnpm-lock.yaml` in the same commit.
 
 ## Pull requests

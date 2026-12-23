@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { createMcpServer, type CliRunner } from './server';
 
@@ -49,23 +50,44 @@ describe('mcp server', () => {
       name: 'render',
       arguments: { photos: ['a.jpg', 'dir'], look: 'noir', out: 'o', format: 'webp', quality: 0.8, longSide: 1600, backend: 'cpu', stripMetadata: 'gps,personal' },
     }))! as { result: { isError: boolean; content: { type: string; text: string }[] } };
-    expect(r.calls).toEqual([['render', '--look', 'noir', '-o', 'o', '--format', 'webp', '--quality', '0.8', '--long-side', '1600', '--backend', 'cpu', '--strip-metadata=gps,personal', 'a.jpg', 'dir']]);
+    expect(r.calls).toEqual([['render', '--look=noir', '--out=o', '--format=webp', '--quality=0.8', '--long-side=1600', '--backend=cpu', '--strip-metadata=gps,personal', '--', 'a.jpg', 'dir']]);
     expect(res.result.isError).toBe(false);
     expect(res.result.content[0]!.text).toContain('ran render');
+  });
+
+  it('passes paths after --, so a file whose name starts with a dash is never read as an option', async () => {
+    const r = fakeRunner();
+    const server = createMcpServer({ run: r.run });
+    await ask(server, 'tools/call', { name: 'render', arguments: { photos: ['--out=/elsewhere'], look: 'noir' } });
+    await ask(server, 'tools/call', { name: 'validate', arguments: { files: ['-x.json'], set: { a: 1 } } });
+    await ask(server, 'tools/call', { name: 'info', arguments: { photo: '-p.jpg' } });
+    await ask(server, 'tools/call', { name: 'diff', arguments: { a: '-a.png', b: 'b.png', tolerance: '0.1' } });
+    expect(r.calls).toEqual([
+      ['render', '--look=noir', '--', '--out=/elsewhere'],
+      ['validate', '--set=a=1', '--', '-x.json'],
+      ['info', '--', '-p.jpg'],
+      ['diff', '--tolerance=0.1', '--', '-a.png', 'b.png'],
+    ]);
+  });
+
+  it('reports the version of its package', async () => {
+    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const res = await ask(createMcpServer({ run: fakeRunner().run }), 'initialize', {});
+    expect(res).toMatchObject({ result: { serverInfo: { version } } });
   });
 
   it('strips all metadata when stripMetadata is true, and takes an edit file', async () => {
     const r = fakeRunner();
     const server = createMcpServer({ run: r.run });
     await ask(server, 'tools/call', { name: 'render', arguments: { photos: ['a.jpg'], edit: 'e.json', stripMetadata: true } });
-    expect(r.calls[0]).toEqual(['render', '--edit', 'e.json', '--strip-metadata', 'a.jpg']);
+    expect(r.calls[0]).toEqual(['render', '--edit=e.json', '--strip-metadata', '--', 'a.jpg']);
   });
 
   it('writes an inline edit document to a file for the command and removes it afterwards', async () => {
     const seen: string[] = [];
     const server = createMcpServer({
       run: async (argv, io) => {
-        const file = argv[argv.indexOf('--edit') + 1]!;
+        const file = argv.find((x) => x.startsWith('--edit='))!.slice('--edit='.length);
         seen.push(file);
         const { readFileSync } = await import('node:fs');
         io.out(readFileSync(file, 'utf8'));
@@ -85,8 +107,8 @@ describe('mcp server', () => {
     await ask(server, 'tools/call', { name: 'render', arguments: { photos: ['a.jpg'], edit: 't.json', set: { ev: 0.5, on: false, mode: 'grey', tint: [1, 0.5, 0] }, rows: 'r.csv', nameColumn: 'file' } });
     await ask(server, 'tools/call', { name: 'validate', arguments: { files: ['t.json'], set: { ev: 2 } } });
     expect(r.calls).toEqual([
-      ['render', '--edit', 't.json', '--set', 'ev=0.5', '--set', 'on=false', '--set', 'mode=grey', '--set', 'tint=1,0.5,0', '--rows', 'r.csv', '--name-column', 'file', 'a.jpg'],
-      ['validate', 't.json', '--set', 'ev=2'],
+      ['render', '--edit=t.json', '--set=ev=0.5', '--set=on=false', '--set=mode=grey', '--set=tint=1,0.5,0', '--rows=r.csv', '--name-column=file', '--', 'a.jpg'],
+      ['validate', '--set=ev=2', '--', 't.json'],
     ]);
   });
 
@@ -104,7 +126,7 @@ describe('mcp server', () => {
     await ask(server, 'tools/call', { name: 'looks', arguments: {} });
     await ask(server, 'tools/call', { name: 'info', arguments: { photo: 'p.jpg' } });
     await ask(server, 'tools/call', { name: 'diff', arguments: { a: 'x.png', b: 'y.png', tolerance: '0.004,0.001' } });
-    expect(r.calls).toEqual([['validate', 'a.json', 'b.json'], ['looks'], ['info', 'p.jpg'], ['diff', 'x.png', 'y.png', '--tolerance', '0.004,0.001']]);
+    expect(r.calls).toEqual([['validate', '--', 'a.json', 'b.json'], ['looks'], ['info', '--', 'p.jpg'], ['diff', '--tolerance=0.004,0.001', '--', 'x.png', 'y.png']]);
   });
 
   it('reports a failing command as a tool error with its output, not as a protocol error', async () => {

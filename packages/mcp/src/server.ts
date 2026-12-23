@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,7 +32,12 @@ export interface McpServer {
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
+const { version: VERSION } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+
 type Args = Record<string, unknown>;
+
+/** `--name=value`: one word, so a value that starts with a dash is still a value. Paths go after `--` for the same reason. */
+const option = (name: string, value: string | undefined): string[] => (value === undefined ? [] : [`--${name}=${value}`]);
 
 /** `set` (a template's values by variable name) as `--set name=value` pairs: numbers, booleans, strings, or [r, g, b] for a colour. */
 const setArgs = (a: Args): string[] => {
@@ -41,7 +47,7 @@ const setArgs = (a: Args): string[] => {
   return Object.entries(v).flatMap(([name, value]) => {
     const ok = typeof value === 'number' ? Number.isFinite(value) : typeof value === 'boolean' || typeof value === 'string' || (Array.isArray(value) && value.length === 3 && value.every((x) => typeof x === 'number' && Number.isFinite(x)));
     if (!ok) throw new ArgError(`set.${name} must be a number, true / false, a string, or three numbers [r, g, b]`);
-    return ['--set', `${name}=${Array.isArray(value) ? value.join(',') : String(value)}`];
+    return option('set', `${name}=${Array.isArray(value) ? value.join(',') : String(value)}`);
   });
 };
 
@@ -114,32 +120,20 @@ const TOOLS: readonly Tool[] = [
       const argv = ['render'];
       const look = str(a, 'look');
       const edit = str(a, 'edit');
-      if (look) argv.push('--look', look);
-      if (edit) argv.push('--edit', edit);
+      argv.push(...option('look', look), ...option('edit', edit));
       if (a.document !== undefined) {
         if (typeof a.document !== 'object' || a.document === null || Array.isArray(a.document)) throw new ArgError('document must be an edit document (an object)');
-        argv.push('--edit', await temp('edit.json', JSON.stringify(a.document)));
+        argv.push(...option('edit', await temp('edit.json', JSON.stringify(a.document))));
       }
-      const out = str(a, 'out');
-      if (out) argv.push('-o', out);
-      const format = str(a, 'format');
-      if (format) argv.push('--format', format);
-      const quality = num(a, 'quality');
-      if (quality) argv.push('--quality', quality);
-      const longSide = num(a, 'longSide');
-      if (longSide) argv.push('--long-side', longSide);
-      const backend = str(a, 'backend');
-      if (backend) argv.push('--backend', backend);
+      argv.push(...option('out', str(a, 'out')), ...option('format', str(a, 'format')), ...option('quality', num(a, 'quality')));
+      argv.push(...option('long-side', num(a, 'longSide')), ...option('backend', str(a, 'backend')));
       const strip = a.stripMetadata;
       if (strip === true) argv.push('--strip-metadata');
       else if (typeof strip === 'string' && strip !== '') argv.push(`--strip-metadata=${strip}`);
       else if (strip !== undefined && strip !== false) throw new ArgError('stripMetadata must be true or a string (gps, personal, gps,personal)');
       argv.push(...setArgs(a));
-      const rows = str(a, 'rows');
-      if (rows) argv.push('--rows', rows);
-      const nameColumn = str(a, 'nameColumn');
-      if (nameColumn) argv.push('--name-column', nameColumn);
-      return [...argv, ...photos];
+      argv.push(...option('rows', str(a, 'rows')), ...option('name-column', str(a, 'nameColumn')));
+      return [...argv, '--', ...photos];
     },
   },
   {
@@ -154,7 +148,7 @@ const TOOLS: readonly Tool[] = [
       required: ['files'],
       additionalProperties: false,
     },
-    argv: async (a) => ['validate', ...strings(a, 'files'), ...setArgs(a)],
+    argv: async (a) => ['validate', ...setArgs(a), '--', ...strings(a, 'files')],
   },
   {
     name: 'looks',
@@ -166,7 +160,7 @@ const TOOLS: readonly Tool[] = [
     name: 'info',
     description: 'What a photo carries: format, camera, date, GPS, profiles and the edit document it was rendered with, if any.',
     inputSchema: { type: 'object', properties: { photo: { type: 'string' } }, required: ['photo'], additionalProperties: false },
-    argv: async (a) => ['info', str(a, 'photo', true)!],
+    argv: async (a) => ['info', '--', str(a, 'photo', true)!],
   },
   {
     name: 'diff',
@@ -181,10 +175,7 @@ const TOOLS: readonly Tool[] = [
       required: ['a', 'b'],
       additionalProperties: false,
     },
-    async argv(a) {
-      const tolerance = str(a, 'tolerance');
-      return ['diff', str(a, 'a', true)!, str(a, 'b', true)!, ...(tolerance ? ['--tolerance', tolerance] : [])];
-    },
+    argv: async (a) => ['diff', ...option('tolerance', str(a, 'tolerance')), '--', str(a, 'a', true)!, str(a, 'b', true)!],
   },
 ];
 
@@ -229,7 +220,7 @@ export function createMcpServer({ run }: McpServerOptions): McpServer {
         case 'initialize': {
           const asked = (params as { protocolVersion?: unknown } | undefined)?.protocolVersion;
           const protocolVersion = typeof asked === 'string' && PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0]!;
-          return ok({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'rullino', version: '0.9.0' } });
+          return ok({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'rullino', version: VERSION } });
         }
         case 'ping':
           return ok({});

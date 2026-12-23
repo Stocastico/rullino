@@ -10,7 +10,7 @@ updates:
         dependency-type: development
         update-types: [minor, patch]
     ignore:
-      # Pinned on purpose: must match the Chromium build of the cloud sessions (see CLAUDE.md Decisions).
+      # Pinned on purpose: must match the Chromium build of the cloud sessions (see docs/dev/decisions.md).
       - dependency-name: playwright
         update-types: [version-update:semver-major, version-update:semver-minor]
       # apps/docs stays on TypeScript 5.9 (TypeDoc needs its compiler API); the root is on 7 already.

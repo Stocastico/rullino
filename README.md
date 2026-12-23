@@ -140,7 +140,7 @@ rullino is modern, typed, composable and GPU-first, with zero runtime dependenci
 - **Guides by job**: [preview and export in the browser](./docs/guides/preview-and-export.md) · [the same edit on the server](./docs/guides/same-edit-on-the-server.md) · [looks and LUTs in your editor](./docs/guides/looks-in-your-editor.md) · [remove an object on-device](./docs/guides/remove-an-object.md) · [migrating from glfx.js and tui.image-editor](./docs/guides/migrating-from-glfx-and-tui.md).
 - **Reference**: [filters](./docs/filters.md) (parameters, ranges, defaults; generated from the schemas) · [parity table](./docs/parity.md) (how far GPU and CPU may differ, per filter) · [benchmarks](./docs/benchmarks.md) (real-hardware numbers, losses included) · [API](https://stefanomasneri.com/rullino/docs/) (generated from the sources) · the edit document's [JSON Schema](./packages/core/edit.schema.json).
 - **Examples**: [Konva photo editor](https://github.com/Stocastico/rullino/tree/main/examples/konva-editor) ([StackBlitz](https://stackblitz.com/github/Stocastico/rullino/tree/main/examples/konva-editor?file=main.js)), [Next.js: preview in the browser, render on the server](https://github.com/Stocastico/rullino/tree/main/examples/nextjs-server-render), [Node batch](https://github.com/Stocastico/rullino/tree/main/examples/node-batch), [CPU fallback in a worker](https://github.com/Stocastico/rullino/tree/main/examples/worker-fallback). Their `ts` examples and the documentation's are type-checked against the sources.
-- **Project**: [PLAN.md](./PLAN.md) (design and roadmap) · [Road to 1.0](./docs/design/road-to-1.0.md) · [CLAUDE.md](./CLAUDE.md) (conventions and the reasoning behind decisions) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md).
+- **Project**: [PLAN.md](./PLAN.md) (design and roadmap) · [Road to 1.0](./docs/design/road-to-1.0.md) · [CLAUDE.md](./CLAUDE.md) (conventions) · [decisions](./docs/dev/decisions.md) (the reasoning behind them) · [CHANGELOG.md](./CHANGELOG.md) · [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md).
 
 ## Development
 
@@ -160,7 +160,7 @@ pnpm test:ml          # the real ML models on ONNX Runtime WASM (downloads ~69 M
 
 Browser tests need Playwright's Chromium (`pnpm exec playwright install chromium`). WebGPU runs on SwiftShader when no GPU is present, so they also work in CI.
 
-See [CLAUDE.md](./CLAUDE.md) for conventions and the reasoning behind key decisions.
+See [CLAUDE.md](./CLAUDE.md) for conventions and [docs/dev/decisions.md](./docs/dev/decisions.md) for the reasoning behind them.
 
 ## License
 
