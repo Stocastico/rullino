@@ -5,7 +5,7 @@ name: Release
 #   git tag v0.1.0      && git push origin v0.1.0        (npm tag `latest`)
 # No npm token: npm trusted publishing (OIDC) with provenance. Each package has this workflow
 # (`release.yml`, repository Stocastico/rullino, no environment) registered as its Trusted Publisher
-# on npmjs.com. See CLAUDE.md "Decisions" and the checklist in CHANGELOG.md's header.
+# on npmjs.com. See docs/dev/decisions.md and the checklist in CHANGELOG.md's header.
 on:
   push:
     tags: ['v*.*.*']

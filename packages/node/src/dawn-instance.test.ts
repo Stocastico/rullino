@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 // One Dawn instance per process (#223): every renderer asks it for its own adapter and device.
 // Several instances in one process made Dawn crash or hang now and then (SIGABRT / SIGSEGV / SIGBUS
-// in renderer.test.ts, see CLAUDE.md), and an app that makes a renderer per request would pay for one each time.
+// in renderer.test.ts, see docs/dev/traps.md), and an app that makes a renderer per request would pay for one each time.
 const created = vi.hoisted(() => ({ count: 0 }));
 vi.mock('webgpu', async (importOriginal) => {
   const real = await importOriginal<typeof import('webgpu')>();

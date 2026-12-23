@@ -1,6 +1,6 @@
 # Contributing
 
-1. Read [CONTRIBUTING.md](https://github.com/Stocastico/rullino/blob/main/CONTRIBUTING.md) and the **Rules** and **Traps** of [CLAUDE.md](https://github.com/Stocastico/rullino/blob/main/CLAUDE.md) (short; each cost time once).
+1. Read [CONTRIBUTING.md](https://github.com/Stocastico/rullino/blob/main/CONTRIBUTING.md) and the **Rules** of [CLAUDE.md](https://github.com/Stocastico/rullino/blob/main/CLAUDE.md); known pitfalls are in [docs/dev/traps.md](https://github.com/Stocastico/rullino/blob/main/docs/dev/traps.md).
 2. `pnpm install && pnpm typecheck && pnpm test:all` (GPU tests run on a software WebGPU: no GPU needed).
 3. Pick a [good first issue](https://github.com/Stocastico/rullino/labels/good%20first%20issue) or a [help wanted](https://github.com/Stocastico/rullino/labels/help%20wanted) one; comment so nobody duplicates it.
 4. Tests first (red, then green). For a shader, break it on purpose and check the parity test fails.

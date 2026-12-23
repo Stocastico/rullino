@@ -1,11 +1,11 @@
 ---
 name: add-filter
-description: Recipe for adding an image filter to rullino (packages/filters) — CPU reference, WGSL, tests first, registry, GPU parity, mutation check, tolerances, bench and CLAUDE.md. Use whenever a new filter is created or an existing filter's maths changes.
+description: Recipe for adding an image filter to rullino (packages/filters) — CPU reference, WGSL, tests first, registry, GPU parity, mutation check, tolerances, bench and notes. Use whenever a new filter is created or an existing filter's maths changes.
 ---
 
 # Adding a filter to rullino
 
-Follow CLAUDE.md (Rules, Decisions, Traps); this is the order of work that has proven itself.
+Follow CLAUDE.md (Rules) and look up the topic in docs/dev/decisions.md and docs/dev/traps.md; this is the order of work that has proven itself.
 
 ## 1. Decide the semantics before the code
 - Which space? Perceptual tools (levels, posterize, halftone, dither, curves) work in **sRGB-encoded** units of the straight colour; physical ones (exposure, blur, bloom, means) in **linear premultiplied** light; hue / chroma tools in **OKLab / OKLCh**. Write the reason in the doc comment.
@@ -39,5 +39,5 @@ Only for filters people actually chain (adjustments, looks, blurs) or that `pnpm
 ## 8. Finish
 - `pnpm typecheck && pnpm test` and the filter's browser tests; `pnpm bench` (note the timing at 1024×768; slow filters go into Decisions as performance-review candidates).
 - `pnpm build && pnpm test:e2e` (the smoke test chains every filter).
-- CLAUDE.md: a Decisions row for any non-obvious choice (space, algorithm variant, tolerance) and a Traps entry for anything that bit you.
+- `docs/dev/decisions.md`: a row for any non-obvious choice (space, algorithm variant, tolerance); `docs/dev/traps.md`: anything that bit you.
 - Commit small: filter + tests, then registration / tolerance fixes.

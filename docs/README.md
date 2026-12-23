@@ -15,6 +15,8 @@
 
 **Specification and conformance suite** (draft, #204): [`spec/`](../spec/README.md).
 
-**Design notes** (proposals argued before they were built): [tiled CPU execution](./design/tiled-cpu.md), [Filerobot](./design/filerobot.md), [API audit](./design/api-audit.md), [road to 1.0](./design/road-to-1.0.md) (the 0.8 → 1.0 platform roadmap, a proposal; tracking in [#165](https://github.com/Stocastico/rullino/issues/165)).
+**Design notes** (proposals argued before they were built): [tiled CPU execution](./design/tiled-cpu.md), [Filerobot](./design/filerobot.md), [API audit](./design/api-audit.md), [edit document v3](./design/edit-document-v3.md), [colour management](./design/colour-management.md), [templates](./design/templates.md), [road to 1.0](./design/road-to-1.0.md) (the 0.8 → 1.0 platform roadmap, accepted; tracking in [#165](https://github.com/Stocastico/rullino/issues/165)).
 
-The API reference is generated from the sources: <https://stefanomasneri.com/rullino/docs/>. Package READMEs: [editor](../packages/editor/README.md) (unpublished), [core](../packages/core/README.md), [filters](../packages/filters/README.md), [presets](../packages/presets/README.md), [ml](../packages/ml/README.md), [node](../packages/node/README.md), [web](../packages/web/README.md), [konva](../packages/konva/README.md).
+The API reference is generated from the sources: <https://stefanomasneri.com/rullino/docs/>. Package READMEs: [core](../packages/core/README.md), [filters](../packages/filters/README.md), [presets](../packages/presets/README.md), [ml](../packages/ml/README.md), [node](../packages/node/README.md), [web](../packages/web/README.md), [konva](../packages/konva/README.md), [codecs](../packages/codecs/README.md), [editor](../packages/editor/README.md), [mcp](../packages/mcp/README.md) (from the next release).
+
+**Working on rullino**: [layout](./dev/layout.md) (what every module does), [decisions](./dev/decisions.md) (and their reasons), [traps](./dev/traps.md).

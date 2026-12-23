@@ -83,7 +83,7 @@ describe('applyEdit on the GPU', () => {
     expect(worst).toBeGreaterThan(0);
     expect(worst).toBeLessThan(4e-3);
     // A second render reuses pooled textures: a texture both pooled and destroyed, or used after its
-    // release, shows up as a GPU error or a different picture (see CLAUDE.md Traps).
+    // release, shows up as a GPU error or a different picture (see docs/dev/traps.md).
     const again = await applyEdit(sources, doc, { filters, gpu });
     expect(Array.from(again.data)).toEqual(Array.from(onGpu.data));
     await gpu.device.queue.onSubmittedWorkDone();

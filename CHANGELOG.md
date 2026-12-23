@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the `@rullino/*` packages (core, filters, presets, ml, node, web, konva). They share one version number. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semver](https://semver.org/), with the usual 0.x caveat: minor versions may change the API. `@rullino/core/internal` and `@rullino/ml/internal` are plumbing without any stability promise.
+All notable changes to the `@rullino/*` packages (core, filters, presets, ml, codecs, node, web, konva, editor, mcp). They share one version number. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semver](https://semver.org/), with the usual 0.x caveat: minor versions may change the API. `@rullino/core/internal`, `@rullino/ml/internal` and `@rullino/node/internal` are plumbing without any stability promise.
 
 ## Releasing (maintainer checklist)
 
