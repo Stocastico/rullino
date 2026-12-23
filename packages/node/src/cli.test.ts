@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -139,6 +140,28 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
     const r = await run(['looks']);
     expect(r.code).toBe(0);
     expect(r.out.split('\n')).toContain('golden');
+  });
+
+  it('refuses to overwrite its input under another name of the same file (IMG.JPG and IMG.jpg on macOS and Windows)', async () => {
+    const dir = await workspace();
+    const original = await readFile(join(dir, 'in', 'a.png'));
+    await mkdir(join(dir, 'out'));
+    await link(join(dir, 'in', 'a.png'), join(dir, 'out', 'a.png')); // a second name of one file, on any file system
+    const r = await run(['render', '--edit', join(dir, 'edit.json'), join(dir, 'in', 'a.png'), '-o', join(dir, 'out'), '--backend', 'cpu']);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/overwrite/);
+    expect((await readFile(join(dir, 'in', 'a.png'))).equals(original)).toBe(true);
+  });
+
+  it('stops between photos when interrupted, and says how many are left', async () => {
+    const dir = await workspace();
+    const stop = new AbortController();
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { out: (s: string) => (out.push(s), s.includes('a.png ->') && stop.abort()), err: (s: string) => err.push(s), signal: stop.signal };
+    expect(await runCli(['render', '--edit', join(dir, 'edit.json'), join(dir, 'in'), '-o', join(dir, 'out'), '--backend', 'cpu'], io)).toBe(1);
+    expect(await readdir(join(dir, 'out'))).toEqual(['a.png']);
+    expect(err.join('\n')).toMatch(/stopped.*1 photo not rendered/);
   });
 
   it('refuses to overwrite its input and says what is wrong', async () => {
@@ -398,6 +421,32 @@ describe('rullino CLI', { timeout: 60_000 }, () => {
       expect(out.join('\n')).not.toMatch(/readme|ERR/);
       const pre = AbortSignal.abort();
       expect(await runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out2'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: () => {}, err: () => {}, signal: pre })).toBe(0);
+    });
+
+    it('renders a photo that arrives while the first pass is still running', async () => {
+      const dir = await workspace();
+      const late = await photo(1, 2, 3);
+      const out: string[] = [];
+      const stop = new AbortController();
+      const io = { out: (s: string) => (out.push(s), s.includes('a.png ->') && writeFileSync(join(dir, 'in', 'late.png'), late)), err: (s: string) => out.push(`ERR ${s}`), signal: stop.signal };
+      const finished = runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], io);
+      for (let i = 0; i < 50 && !out.some((l) => l.includes('late.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      stop.abort();
+      expect(await finished).toBe(0);
+      expect(out.join('\n')).toMatch(/late\.png ->/);
+    });
+
+    it('goes on, or ends with a message, when the folder disappears: never an unhandled rejection', async () => {
+      const dir = await workspace();
+      const out: string[] = [];
+      const stop = new AbortController();
+      const finished = runCli(['watch', join(dir, 'in'), '-o', join(dir, 'out'), '--edit', join(dir, 'edit.json'), '--backend', 'cpu'], { out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`), signal: stop.signal });
+      for (let i = 0; i < 100 && !out.some((l) => l.includes('b.png ->')); i++) await new Promise((r) => setTimeout(r, 100));
+      await rm(join(dir, 'in'), { recursive: true });
+      for (let i = 0; i < 30 && !out.some((l) => l.startsWith('ERR')); i++) await new Promise((r) => setTimeout(r, 100));
+      stop.abort();
+      expect(await finished).toBe(0);
+      expect(out.join('\n')).toMatch(/ERR .*no such file or folder/);
     });
 
     it('refuses a missing folder, a file, and the output folder being the watched one', async () => {

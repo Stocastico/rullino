@@ -12,7 +12,7 @@ import { createRenderer } from './renderer';
 export interface CliIo {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
-  /** Ends `rullino watch` (the bin wires it to Ctrl+C). */
+  /** Ends `rullino watch`, and `rullino render` after the photo it is on (the bin wires it to Ctrl+C). */
   readonly signal?: AbortSignal;
 }
 
@@ -401,6 +401,9 @@ interface Job {
   readonly row?: RowPlan;
 }
 
+/** Which file a path leads to, whatever name it is given by: device and inode (`undefined` when there is none). */
+const fileId = (f: string) => stat(f, { bigint: true }).then((i) => `${i.dev}:${i.ino}`, () => undefined);
+
 /** What a job's file is called, without the extension: a row's name, else the photo's name with the row's name or number. */
 function outputName(job: Job, single: boolean): string {
   const base = basename(job.photo, extname(job.photo));
@@ -412,13 +415,26 @@ function outputName(job: Job, single: boolean): string {
 
 /**
  * Renders jobs one after the other and reports each. A photo's own edit (its sidecar, `<photo>.rullino.json`) wins over the
- * default one; a photo with neither is skipped with a message. Returns how many were written and how many failed.
+ * default one; a photo with neither is skipped with a message. Stops between photos when `io.signal` aborts. Returns how many
+ * were written, how many failed and how many were left.
  */
 async function renderBatch(jobs: Job[], all: string[], p: Awaited<ReturnType<typeof plan>>, renderer: Awaited<ReturnType<typeof createRenderer>>, targets: Map<string, string>, io: CliIo) {
   let failed = 0;
   let done = 0;
+  let left = jobs.length;
   const single = new Set(jobs.map((j) => j.photo)).size === 1;
+  let inputs: Set<string | undefined> | undefined;
+  /** By name, and by file: IMG.JPG and IMG.jpg are one file on macOS and Windows, a link is another name of its target anywhere. */
+  const isInput = async (target: string) => {
+    if (all.some((q) => resolve(q) === resolve(target))) return true;
+    const id = await fileId(target);
+    if (id === undefined) return false;
+    inputs ??= new Set(await Promise.all(all.map(fileId)));
+    return inputs.has(id);
+  };
   for (const job of jobs) {
+    if (io.signal?.aborted) break;
+    left--;
     const { photo } = job;
     const who = job.row ? `${photo} (line ${job.row.line})` : photo;
     try {
@@ -432,7 +448,7 @@ async function renderBatch(jobs: Job[], all: string[], p: Awaited<ReturnType<typ
       const rendered = await renderer.render(await readFile(photo), edit);
       const target = join(p.outDir, `${outputName(job, single)}.${rendered.format === 'jpeg' ? 'jpg' : rendered.format}`);
       const resolved = resolve(target);
-      if (all.some((q) => resolve(q) === resolved)) throw new Error(`would overwrite the input ${target}: pick another folder with -o`);
+      if (await isInput(target)) throw new Error(`would overwrite the input ${target}: pick another folder with -o`);
       const other = targets.get(resolved);
       if (other !== undefined && other !== who) throw new Error(`${target} was already written for ${other}: two photos have the same name`);
       targets.set(resolved, who);
@@ -444,7 +460,7 @@ async function renderBatch(jobs: Job[], all: string[], p: Awaited<ReturnType<typ
       io.err(`${who}: ${(e as Error).message}`);
     }
   }
-  return { done, failed };
+  return { done, failed, left };
 }
 
 function startRenderer(p: Awaited<ReturnType<typeof plan>>, io: CliIo) {
@@ -471,9 +487,10 @@ async function render(values: Values, inputs: string[], io: CliIo): Promise<numb
     io.out(`Rendering on ${renderer.backend === 'gpu' ? 'the GPU (Dawn)' : `the CPU${renderer.reason ? ` (${renderer.reason})` : ''}`}`);
     await mkdir(p.outDir, { recursive: true });
     const started = performance.now();
-    const { done, failed } = await renderBatch(jobs, photos, p, renderer, new Map(), io);
+    const { done, failed, left } = await renderBatch(jobs, photos, p, renderer, new Map(), io);
     io.out(`${done} photo${done === 1 ? '' : 's'} in ${((performance.now() - started) / 1000).toFixed(1)} s${failed ? `, ${failed} failed` : ''}`);
-    return failed ? 1 : 0;
+    if (left) io.err(`rullino: stopped, ${left} photo${left === 1 ? '' : 's'} not rendered`);
+    return failed || left ? 1 : 0;
   } finally {
     renderer.destroy();
   }
@@ -496,21 +513,29 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
     await mkdir(p.outDir, { recursive: true });
     const targets = new Map<string, string>();
     const everything = async () => (await collectPhotos([folder])).filter((f) => !f.endsWith('.rullino.json'));
-    await renderBatch((await everything()).map((photo) => ({ photo })), await everything(), p, renderer, targets, io);
-
     const pending = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // One batch at a time; what goes wrong with the folder itself (it was removed) is reported and the watch goes on.
+    const batch = async (photos: () => Promise<string[]>) => {
+      try {
+        await renderBatch((await photos()).map((photo) => ({ photo })), await everything(), p, renderer, targets, io);
+      } catch (e) {
+        io.err(`rullino: ${(e as Error).message}`);
+      }
+    };
     let running = Promise.resolve();
     const flush = () => {
       timer = undefined;
-      const batch = [...pending].sort();
+      const changed = [...pending].sort();
       pending.clear();
-      // One batch at a time; a photo still being written is read again when its next event arrives.
-      running = running.then(async () => {
-        const existing: string[] = [];
-        for (const f of batch) if (await isFile(f)) existing.push(f);
-        await renderBatch(existing.map((photo) => ({ photo })), await everything(), p, renderer, targets, io);
-      });
+      // A photo still being written is read again when its next event arrives.
+      running = running.then(() =>
+        batch(async () => {
+          const existing: string[] = [];
+          for (const f of changed) if (await isFile(f)) existing.push(f);
+          return existing;
+        }),
+      );
     };
     const { watch: fsWatch } = await import('node:fs');
     const watcher = fsWatch(folder, (_event, name) => {
@@ -520,6 +545,9 @@ async function watch(values: Values, inputs: string[], io: CliIo): Promise<numbe
       clearTimeout(timer);
       timer = setTimeout(flush, 200); // a file arrives as several events
     });
+    watcher.on('error', (e) => io.err(`rullino: ${e.message}`));
+    // After the watcher: a photo that arrives during the first pass has its event waiting.
+    running = running.then(() => batch(everything));
     await new Promise<void>((done) => {
       if (io.signal?.aborted) return done();
       io.signal?.addEventListener('abort', () => done(), { once: true });

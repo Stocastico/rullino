@@ -25,6 +25,11 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 - **filters**: fast CPU paths for *Local tone map* (2.7 s → 0.6 s at 1024×768) and *Colour grading* (0.6 s → 0.05 s), held to the reference by the same tests (#127).
 - **filters**: fast CPU paths for *Gradient* (895 ms → 126 ms at 1024×768) and *Laplacian* (529 → 162 ms): the luminance is computed once per pixel instead of once per tap, bit for bit as the reference (the golden sRGB hashes pin it; a table sRGB would change them) (#127).
 
+### Fixed
+
+- **CLI**: `rullino render` could overwrite an original when input and output folder are the same and the two names differ only in case (`IMG.JPG` rendered to `IMG.jpg` on macOS or Windows), or when the output is a link to the input. It now compares files, not names, and refuses.
+- **CLI**: Ctrl+C during `rullino render` stops after the current photo and says how many are left (exit 1); the first one was ignored.
+
 ## [0.9.0]
 
 Pixels in, pixels out: the codecs package (PNG, JPEG, TIFF, OpenEXR, Radiance, Ultra HDR), metadata kept on export, colour management with wide-gamut input and output, HDR tone mapping and gain maps. Also in this release: interop with Lightroom presets, `.3dl` LUTs and Photoshop curves (`rullino import`, `rullino lut`, a tools page), the first conformance suite for the edit document, the first slice of `<rullino-editor>` (`@rullino/editor`, new) and the first pass of the API audit.
