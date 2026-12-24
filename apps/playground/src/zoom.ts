@@ -1,4 +1,4 @@
-import { capture } from './drag';
+import { capture } from '@rullino/editor/internal';
 
 // Zoom and pan of the image stage: a CSS transform `translate(x, y) scale(zoom)` (origin top
 // left) on the stage, inside a viewport that clips it. Zoom 1 is "fit". Every on-image editor maps

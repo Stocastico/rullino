@@ -1,4 +1,4 @@
-// Helpers for the playground's browser tests: synthetic pointer gestures on elements.
+// Helpers for the browser tests of the editor and the playground: synthetic pointer gestures on elements.
 
 let nextPointerId = 100;
 

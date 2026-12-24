@@ -4,7 +4,7 @@ import { fillShape, paintStroke, type BrushOptions, type Shape, type LinearMask,
 // display image's pixel coordinates (viewBox = image size), so ellipses and the gradient's
 // perpendicular lines look the way the mask is computed (distances in units of the longer side).
 
-import { capture, makeDraggable } from './drag';
+import { capture, makeDraggable, makeNudgeable } from './drag';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -38,7 +38,12 @@ export interface OverlayTools {
   readonly object: (uv: Vec2, subtract: boolean) => void;
   /** The mask with its raster at the current image's resolution (called when a stroke starts). */
   readonly fit: (mask: RasterMask) => RasterMask;
+  /** What a gradient handle is called by assistive technology (English without it). */
+  readonly label?: (handle: MaskHandle) => string;
 }
+
+export type MaskHandle = 'from' | 'to' | 'center' | 'rx' | 'ry';
+const LABELS: Record<MaskHandle, string> = { from: 'Mask: start of the gradient', to: 'Mask: end of the gradient', center: 'Mask: centre', rx: 'Mask: width', ry: 'Mask: height' };
 
 export function createMaskOverlay(svg: SVGSVGElement, onChange: (mask: Mask) => void, onDragStart: () => void, tools: OverlayTools): MaskOverlay {
   let mask: Mask | undefined;
@@ -48,19 +53,22 @@ export function createMaskOverlay(svg: SVGSVGElement, onChange: (mask: Mask) => 
   let builtFor: string | undefined;
   let update = () => {};
 
-  const handle = (name: string, drag: (u: number, v: number) => Mask | undefined) => {
+  const handle = (name: MaskHandle, drag: (u: number, v: number) => Mask | undefined) => {
     const c = el('circle', { class: 'mask-handle' });
     c.dataset.handle = name;
+    const move = (u: number, v: number) => {
+      const next = drag(clamp01(u), clamp01(v));
+      if (!next) return;
+      mask = next;
+      update();
+      onChange(next);
+    };
     makeDraggable(c, svg, () => {
       onDragStart();
-      return (u, v) => {
-        const next = drag(clamp01(u), clamp01(v));
-        if (!next) return;
-        mask = next;
-        update();
-        onChange(next);
-      };
+      return move;
     });
+    // Its place in the frame is what update() last drew.
+    makeNudgeable(c, (tools.label ?? ((h) => LABELS[h]))(name), (du, dv) => move(Number(c.getAttribute('cx')) / size[0] + du, Number(c.getAttribute('cy')) / size[1] + dv));
     return c;
   };
 

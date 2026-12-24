@@ -9,7 +9,7 @@
   "packages/node": 8500,
   "packages/web": 7900,
   "packages/konva": 3300,
-  "packages/editor": 6200,
+  "packages/editor": 22500,
   "packages/node-cli": 10500,
   "packages/codecs": 59000,
   "packages/mcp": 4400

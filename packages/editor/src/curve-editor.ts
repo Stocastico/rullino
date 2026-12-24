@@ -28,12 +28,14 @@ export function renderCurveEditor(
   initial: readonly (readonly [number, number])[],
   label: string,
   onChange: (points: readonly Point[]) => void,
+  /** What a point is called by assistive technology. */
+  pointLabel: (index: number, x: number, y: number) => string = (i, x, y) => `${label} point ${i + 1}: ${x.toFixed(2)}, ${y.toFixed(2)}`,
 ): CurveEditor {
   let points: Point[] = initial.map(([x, y]) => [x, y]);
   let dragging = -1;
 
   const svg = svgEl('svg', { viewBox: '0 0 1 1', preserveAspectRatio: 'none', class: 'curve-editor', role: 'group' });
-  svg.setAttribute('aria-label', `${label} curve`);
+  svg.setAttribute('aria-label', label);
   const bg = svgEl('rect', { x: 0, y: 0, width: 1, height: 1, class: 'curve-bg' });
   const grid = svgEl('g', { class: 'curve-grid' });
   for (const t of [0.25, 0.5, 0.75]) {
@@ -71,7 +73,8 @@ export function renderCurveEditor(
     handles.replaceChildren(
       ...points.map(([x, y], i) => {
         const c = svgEl('circle', { cx: x, cy: 1 - y, r: 0.03, class: 'curve-point', tabindex: 0, 'data-point': i });
-        c.setAttribute('aria-label', `${label} point ${i + 1}: ${x.toFixed(2)}, ${y.toFixed(2)}`);
+        c.setAttribute('role', 'button');
+        c.setAttribute('aria-label', pointLabel(i, x, y));
         c.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
           dragging = i;

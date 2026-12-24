@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setParam, toDocument, toSteps } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, paramValue, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, toSteps } from './model';
 
 describe('controlsFor', () => {
   it('describes the schema params the UI can show: sliders, switches and menus, with labels and defaults', () => {
@@ -10,9 +10,16 @@ describe('controlsFor', () => {
     expect(c.find((x) => x.key === 'method')).toMatchObject({ options: expect.objectContaining({ luminance: expect.any(String) }), default: 'luminance' });
   });
 
-  it('leaves out params it cannot draw yet (curves, kernels, LUTs, images, colours) and says so', () => {
-    expect(controlsFor('curves')).toEqual([]);
-    expect(controlsFor('exposure').map((x) => x.key)).toEqual(['ev']);
+  it('describes curves, colours, kernels and looks, and the group a param belongs to', () => {
+    expect(controlsFor('curves').map((c) => [c.key, c.kind])).toEqual([['rgb', 'curve'], ['red', 'curve'], ['green', 'curve'], ['blue', 'curve']]);
+    expect(controlsFor('colorGrading')[0]).toMatchObject({ key: 'shadows', kind: 'color', group: 'Shadows', default: [0.2, 0.45, 0.6] });
+    expect(controlsFor('convolve')[0]).toMatchObject({ kind: 'kernel', size: 5 });
+    expect(controlsFor('applyLut')[0]).toMatchObject({ kind: 'look', default: '', options: expect.objectContaining({ 'look:noir': 'Noir' }) });
+  });
+
+  it('leaves out image params, which are computed elsewhere, and such a filter is not offered', () => {
+    expect(controlsFor('patch').some((c) => c.key === 'image' || c.key === 'patch')).toBe(false);
+    expect(availableFilters().map((f) => f.id)).not.toContain('patch');
   });
 
   it('refuses an unknown filter', () => {
@@ -77,5 +84,68 @@ describe('the editor model', () => {
     expect(() => setEnabled(m, 99, true)).toThrow(/no step 99/);
     expect(setParam(addStep(emptyModel(), 'posterize'), 1, 'levels', 3.4).steps[0]!.params).toEqual({ levels: 3 }); // an int is rounded
     expect(() => addStep(emptyModel(), 'nope')).toThrow(/unknown filter/);
+  });
+});
+
+describe('a document read and written back', () => {
+  const chain = (doc: unknown) => (doc as { nodes: { steps: unknown[] }[] }).nodes[0]!.steps;
+
+  it('survives a round trip: curves, colours, kernels, looks and masks of every kind', () => {
+    const steps = [
+      { filter: 'curves', params: { red: [[0, 0.1], [1, 0.9]] } },
+      { filter: 'gradientMap', params: { shadows: [0.1, 0.2, 0.3] } },
+      { filter: 'convolve', params: { kernel: Array.from({ length: 25 }, (_, i) => (i === 12 ? 3 : i === 7 ? -2 : 0)) } },
+      { filter: 'applyLut', params: { look: { ref: 'look:noir' } } },
+      { filter: 'exposure', params: { ev: 1 }, mask: { kind: 'linear', from: [0, 0], to: [0, 1], opacity: 0.5 } },
+      { filter: 'exposure', params: { ev: 1 }, mask: { kind: 'raster', width: 2, height: 1, data: 'AP8=', invert: true } },
+    ];
+    expect(chain(toDocument(fromDocument({ version: 2, steps })))).toEqual(steps);
+  });
+});
+
+describe('params that are not a number, a switch or a menu', () => {
+  const one = (filter: string) => addStep(emptyModel(), filter);
+
+  it('takes curves, colours and kernels, refuses malformed ones, and drops one equal to the default', () => {
+    const curve = setParam(one('curves'), 1, 'red', [[0, 0.2], [1, 1]]);
+    expect(paramValue(curve.steps[0]!, 'red')).toEqual([[0, 0.2], [1, 1]]);
+    expect(paramValue(curve.steps[0]!, 'blue')).toEqual([[0, 0], [1, 1]]);
+    expect(setParam(curve, 1, 'red', [[0, 0], [1, 1]]).steps[0]!.params).toEqual({});
+    expect(() => setParam(curve, 1, 'red', [[0, 0]])).toThrow(/red/);
+    expect(setParam(one('gradientMap'), 1, 'shadows', [2, 0, 0]).steps[0]!.params).toEqual({ shadows: [1, 0, 0] });
+    expect(() => setParam(one('convolve'), 1, 'kernel', [1])).toThrow(/kernel/);
+  });
+
+  it('takes a look by its name, writes it by name, and "" is no look', () => {
+    const m = setParam(one('applyLut'), 1, 'look', 'look:noir');
+    expect(paramValue(m.steps[0]!, 'look')).toBe('look:noir');
+    expect(toDocument(m)).toMatchObject({ nodes: [{ steps: [{ filter: 'applyLut', params: { look: { ref: 'look:noir' } } }] }] });
+    expect(paramValue(setParam(m, 1, 'look', '').steps[0]!, 'look')).toBe('');
+    expect(() => setParam(m, 1, 'look', 'look:nope')).toThrow(/unknown look "look:nope"/);
+  });
+});
+
+describe('masks and geometry', () => {
+  const linear = { kind: 'linear', from: [0, 0], to: [1, 0] } as const;
+
+  it('sets, replaces and removes the mask of a step, refusing an impossible one', () => {
+    const m = setMask(addStep(emptyModel(), 'exposure'), 1, linear);
+    expect(toSteps(m)[0]!.mask).toEqual(linear);
+    expect(setMask(m, 1, undefined).steps[0]).not.toHaveProperty('mask');
+    expect(() => setMask(m, 1, { ...linear, to: [0, 0] })).toThrow(/distinct/);
+  });
+
+  it('a filter that needs a mask gets one when added, and keeps it', () => {
+    const m = addStep(emptyModel(), 'inpaint');
+    expect(m.steps[0]!.mask).toMatchObject({ kind: 'radial' });
+    expect(() => setMask(m, 1, undefined)).toThrow(/needs a mask/);
+  });
+
+  it('sets the geometry, and the identity leaves none in the document', () => {
+    const identity = { rotate: 0, flipH: false, flipV: false, straighten: 0, crop: { x: 0, y: 0, width: 1, height: 1 } } as const;
+    const m = setGeometry(emptyModel(), { ...identity, rotate: 90 });
+    expect(toDocument(m)).toMatchObject({ nodes: [{ geometry: { rotate: 90 } }] });
+    expect(setGeometry(m, identity)).not.toHaveProperty('geometry');
+    expect(() => setGeometry(m, { ...identity, straighten: 80 })).toThrow(/straighten/);
   });
 });

@@ -1,0 +1,340 @@
+import axe from 'axe-core';
+import { cdp } from 'vitest/browser';
+import { afterEach, describe, expect, it } from 'vitest';
+import { defineRullinoEditor, type RullinoEditor } from './element';
+import { DEFAULT_STRINGS } from './strings';
+import { at, press } from './test-utils';
+
+// What the user does beyond adding effects: undo, compare, curves and colours, crop, masks. And the axe audit.
+
+defineRullinoEditor();
+
+interface Doc {
+  nodes: [{ steps: { filter: string; params: Record<string, unknown>; mask?: Record<string, unknown> & { data?: string } }[]; geometry?: { rotate: number; straighten: number; crop: { x: number; y: number; width: number; height: number } } }];
+}
+
+/** Left half dark, right half light, so turns and masks show. */
+const picture = (w = 60, h = 40) => {
+  const img = new ImageData(w, h);
+  for (let i = 0; i < w * h; i++) img.data.set(i % w < w / 2 ? [40, 40, 40, 255] : [160, 160, 160, 255], i * 4);
+  return img;
+};
+
+const make = async (steps: unknown[] = []) => {
+  const el = document.createElement('rullino-editor') as RullinoEditor;
+  document.body.append(el);
+  el.image = picture();
+  el.document = { version: 2, steps };
+  await el.whenRendered();
+  const $ = <T extends Element = HTMLElement>(s: string) => {
+    const found = el.shadowRoot!.querySelector<T>(s);
+    if (!found) throw new Error(`no ${s}`);
+    return found;
+  };
+  const changes: Doc[] = [];
+  el.addEventListener('change', (e) => changes.push((e as CustomEvent).detail.document));
+  const canvas = $<HTMLCanvasElement>('canvas');
+  return {
+    el,
+    $,
+    changes,
+    canvas,
+    node: () => (el.document as Doc).nodes[0],
+    /** The red byte at normalised (u, v) of the preview. */
+    pixel: (u: number, v: number) => canvas.getContext('2d')!.getImageData(Math.floor(u * canvas.width), Math.floor(v * canvas.height), 1, 1).data[0]!,
+    input: (s: string, value: string, types = ['input', 'change']) => {
+      const n = $<HTMLInputElement>(s);
+      n.value = value;
+      for (const t of types) n.dispatchEvent(new Event(t, { bubbles: true }));
+    },
+    click: (s: string) => $<HTMLButtonElement>(s).click(),
+  };
+};
+afterEach(() => document.body.replaceChildren());
+
+describe('undo and redo', () => {
+  it('one drag of a slider is one step; undo and redo tell the page and redraw', async () => {
+    const e = await make([{ filter: 'exposure', params: {} }]);
+    const before = e.pixel(0.9, 0.5);
+    expect([e.$<HTMLButtonElement>('#undo').disabled, e.$<HTMLButtonElement>('#redo').disabled]).toEqual([true, true]);
+    for (const v of ['0.5', '1', '1.5']) e.input('[name=ev]', v, ['input']);
+    e.input('[name=ev]', '2');
+    await e.el.whenRendered();
+    expect(e.pixel(0.9, 0.5)).toBeGreaterThan(before + 20);
+    e.click('#undo');
+    await e.el.whenRendered();
+    expect(e.pixel(0.9, 0.5)).toBe(before);
+    expect(e.changes.at(-1)!.nodes[0].steps[0]!.params).toEqual({});
+    expect([e.$<HTMLInputElement>('[name=ev]').value, e.$<HTMLButtonElement>('#undo').disabled]).toEqual(['0', true]);
+    e.click('#redo');
+    expect(e.node().steps[0]!.params).toEqual({ ev: 2 });
+  });
+
+  it('Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y work inside the element, but not in a number field', async () => {
+    const e = await make();
+    e.el.addStep('convolve');
+    const key = (target: Element, k: string, shiftKey = false) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, shiftKey, bubbles: true, composed: true, cancelable: true }));
+    key(e.$('[name=kernel-0]'), 'z');
+    expect(e.node().steps).toHaveLength(1);
+    key(e.$('#add'), 'z');
+    expect(e.node().steps).toHaveLength(0);
+    key(e.$('#add'), 'Z', true);
+    expect(e.node().steps).toHaveLength(1);
+    key(e.$('#add'), 'z');
+    key(e.$('#add'), 'y');
+    key(e.$('#add'), 'b');
+    expect(e.node().steps).toHaveLength(1);
+  });
+
+  it('a document set by the page is not undoable, and undo with nothing to undo is silent', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.el.undo();
+    e.el.redo();
+    expect(e.node().steps).toHaveLength(1);
+    expect(e.changes).toHaveLength(0);
+  });
+});
+
+describe('compare', () => {
+  it('shows the original while pressed, without touching the document, until the next edit', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    const edited = e.pixel(0.1, 0.5);
+    e.click('#compare');
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBe(40);
+    expect([e.$('#compare').getAttribute('aria-pressed'), e.node().steps.length, e.changes.length]).toEqual(['true', 1, 0]);
+    e.click('#compare');
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBe(edited);
+    e.click('#compare');
+    e.el.addStep('exposure');
+    expect(e.$('#compare').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('widgets for the richer params', () => {
+  it('colours, kernels and looks land in the document', async () => {
+    const e = await make([{ filter: 'gradientMap', params: {} }, { filter: 'convolve', params: {} }, { filter: 'applyLut', params: {} }]);
+    expect(e.$<HTMLInputElement>('[name=shadows]').value).toBe('#140a40');
+    e.input('[name=shadows]', '#ff0000');
+    e.input('[name=kernel-0]', '0.5');
+    e.input('[name=kernel-1]', ''); // half typed: ignored
+    e.input('[name=look]', 'look:noir', ['change']);
+    const [map, conv, lut] = e.node().steps;
+    expect(map!.params).toEqual({ shadows: [1, 0, 0] });
+    expect((conv!.params.kernel as number[]).slice(0, 2)).toEqual([0.5, 0]);
+    expect(lut!.params).toEqual({ look: { ref: 'look:noir' } });
+    await e.el.whenRendered();
+    expect(e.$('[part=status]').textContent).toBe(DEFAULT_STRINGS.ready);
+  });
+
+  it('a curve is dragged as one undo step, each channel on its own tab, which survives a rebuild', async () => {
+    const e = await make([{ filter: 'curves', params: {} }]);
+    e.click('#s1-tab-red');
+    const svg = e.$<SVGSVGElement>('.curve-editor');
+    const g = press(svg, ...at(svg, 0.5, 0.5));
+    g.move(...at(svg, 0.5, 0.3));
+    g.move(...at(svg, 0.5, 0.2));
+    g.up();
+    expect(e.node().steps[0]!.params).toEqual({ red: [[0, 0], [0.5, 0.8], [1, 1]] });
+    e.el.addStep('invert'); // rebuilds the panels
+    expect(e.$('#s1-tab-red').getAttribute('aria-pressed')).toBe('true');
+    expect(e.el.shadowRoot!.querySelectorAll('.curve-point')).toHaveLength(3);
+    e.el.undo();
+    e.el.undo();
+    expect(e.node().steps[0]!.params).toEqual({});
+  });
+
+  it('params in a group fold together, and what the user opened stays open', async () => {
+    const e = await make([{ filter: 'colorGrading', params: {} }]);
+    const group = () => e.$<HTMLDetailsElement>('#d-1-Shadows').parentElement as HTMLDetailsElement;
+    expect([group().open, group().querySelectorAll('input').length]).toEqual([false, 2]);
+    group().open = true;
+    await new Promise((r) => setTimeout(r, 50)); // `toggle` is asynchronous
+    e.el.addStep('invert');
+    expect(group().open).toBe(true);
+    group().open = false;
+    await new Promise((r) => setTimeout(r, 50));
+    e.el.addStep('invert');
+    expect(group().open).toBe(false);
+  });
+});
+
+describe('crop and rotate', () => {
+  it('turns, flips, straightens and resets', async () => {
+    const e = await make();
+    e.click('#g-right');
+    await e.el.whenRendered();
+    expect([e.canvas.width, e.canvas.height]).toEqual([40, 60]);
+    e.click('#g-left');
+    e.click('#g-h');
+    await e.el.whenRendered();
+    expect([e.pixel(0.1, 0.5), e.pixel(0.9, 0.5)]).toEqual([160, 40]);
+    e.click('#g-v');
+    e.input('#g-straighten', '5');
+    expect(e.node().geometry).toMatchObject({ rotate: 0, flipH: true, flipV: true, straighten: 5 });
+    e.click('#g-reset');
+    expect(e.node().geometry).toBeUndefined();
+  });
+
+  it('crops on the picture: the whole frame shows meanwhile, the document has the crop, one drag is one undo', async () => {
+    const e = await make();
+    e.click('#g-crop');
+    await e.el.whenRendered();
+    const svg = e.$<SVGSVGElement>('.crop-overlay');
+    const g = press(e.$('[data-handle=br]'), ...at(svg, 1, 1));
+    g.move(...at(svg, 0.8, 0.8));
+    g.move(...at(svg, 0.5, 0.5));
+    g.up();
+    await e.el.whenRendered();
+    expect(e.node().geometry!.crop.width).toBeCloseTo(0.5, 2);
+    expect(e.canvas.width).toBe(60);
+    // The straighten slider was drawn before the drag: it must not bring the old crop back.
+    e.input('#g-straighten', '1');
+    expect(e.node().geometry!.crop.width).toBeCloseTo(0.5, 2);
+    e.el.undo();
+    e.click('#g-crop'); // done
+    await e.el.whenRendered();
+    expect([e.canvas.width, e.canvas.height]).toEqual([30, 20]);
+    expect(e.el.shadowRoot!.querySelector('[data-handle]')).toBeNull();
+    e.el.undo();
+    expect(e.node().geometry).toBeUndefined();
+  });
+
+  it('proportions fit the crop at once', async () => {
+    const e = await make();
+    e.input('#g-aspect', '1:1', ['change']);
+    await e.el.whenRendered();
+    expect([e.canvas.width, e.canvas.height]).toEqual([40, 40]);
+    e.input('#g-aspect', 'free', ['change']);
+    expect(e.node().geometry!.crop.height).toBe(1);
+  });
+});
+
+describe('masks', () => {
+  it('a gradient restricts the step, is moved on the picture, and its sliders keep where it was moved', async () => {
+    const e = await make([{ filter: 'exposure', params: { ev: 2 } }]);
+    e.input('#m1-kind', 'radial', ['change']);
+    await e.el.whenRendered();
+    expect(e.$('#m1-edit').getAttribute('aria-pressed')).toBe('true');
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    const g = press(e.$('[data-handle=center]'), ...at(svg, 0.5, 0.5));
+    g.move(...at(svg, 0.2, 0.3));
+    g.up();
+    e.input('#m1-feather', '0.1');
+    e.input('#m1-opacity', '0.5');
+    const mask = e.node().steps[0]!.mask as unknown as { center: number[]; feather: number; opacity: number };
+    expect(mask.center[0]).toBeCloseTo(0.2, 2);
+    expect(mask).toMatchObject({ kind: 'radial', feather: 0.1, opacity: 0.5 });
+    await e.el.whenRendered();
+    expect(e.pixel(0.95, 0.95)).toBe(160); // outside: untouched
+    const invert = e.$<HTMLInputElement>('#m1-invert');
+    invert.checked = true;
+    invert.dispatchEvent(new Event('change'));
+    await e.el.whenRendered();
+    expect(e.pixel(0.95, 0.95)).toBeGreaterThan(160);
+    e.input('#m1-kind', 'linear', ['change']); // the inversion and opacity carry over
+    expect(e.node().steps[0]!.mask).toMatchObject({ kind: 'linear', invert: true, opacity: 0.5 });
+    e.click('#m1-edit');
+    expect(e.el.shadowRoot!.querySelector('[data-handle]')).toBeNull();
+    e.input('#m1-kind', 'none', ['change']);
+    expect(e.node().steps[0]!.mask).toBeUndefined();
+  });
+
+  it('a brush paints where the pointer goes, tells the page once per stroke, erases and clears', async () => {
+    const e = await make([{ filter: 'exposure', params: { ev: 2 } }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    e.input('#m1-size', '0.1');
+    e.input('#m1-hardness', '1');
+    await e.el.whenRendered();
+    const told = e.changes.length;
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    const stroke = () => {
+      const g = press(svg, ...at(svg, 0.6, 0.5));
+      g.move(...at(svg, 0.7, 0.5));
+      g.move(...at(svg, 0.9, 0.5));
+      g.up();
+    };
+    stroke();
+    expect(e.changes).toHaveLength(told + 1);
+    expect(e.node().steps[0]!.mask).toMatchObject({ kind: 'raster', width: 60, height: 40 });
+    await e.el.whenRendered();
+    expect(e.pixel(0.75, 0.5)).toBeGreaterThan(180);
+    expect(e.pixel(0.75, 0.95)).toBe(160);
+    const erase = e.$<HTMLInputElement>('#m1-erase');
+    erase.checked = true;
+    erase.dispatchEvent(new Event('change'));
+    stroke();
+    await e.el.whenRendered();
+    expect(e.pixel(0.75, 0.5)).toBe(160);
+    e.el.undo();
+    await e.el.whenRendered();
+    expect(e.pixel(0.75, 0.5)).toBeGreaterThan(180);
+    e.click('#m1-clear');
+    await e.el.whenRendered();
+    expect(e.pixel(0.75, 0.5)).toBe(160);
+  });
+
+  it('a filter that needs a mask offers no "whole picture", and renders as soon as it is added', async () => {
+    const e = await make();
+    e.el.addStep('inpaint');
+    await e.el.whenRendered();
+    expect(e.$('[part=status]').textContent).toBe(DEFAULT_STRINGS.ready);
+    expect([...e.$<HTMLSelectElement>('#m1-kind').options].map((o) => o.value)).toEqual(['linear', 'radial', 'brush']);
+  });
+});
+
+describe('the element on the page', () => {
+  it('keeps the focus on the control used when the panels are drawn again, or moves it to the menu if that is gone', async () => {
+    const e = await make([{ filter: 'exposure', params: {} }, { filter: 'invert', params: {} }]);
+    const focused = () => e.el.shadowRoot!.activeElement?.id;
+    e.$('#s1-down').focus();
+    e.click('#s1-down');
+    expect(focused()).toBe('s1-down');
+    e.$('#s1-remove').focus();
+    e.click('#s1-remove');
+    expect(focused()).toBe('add');
+  });
+
+  it('works again after leaving the page and coming back', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.el.remove();
+    await e.el.whenRendered();
+    await new Promise((r) => setTimeout(r, 0));
+    document.body.append(e.el);
+    e.el.addStep('invert');
+    await e.el.whenRendered();
+    expect([e.$('[part=status]').textContent, e.pixel(0.1, 0.5)]).toEqual([DEFAULT_STRINGS.ready, 40]);
+  });
+});
+
+describe('accessibility (axe)', () => {
+  const audit = async (el: Element) => (await axe.run(el, { rules: { region: { enabled: false } } })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+
+  for (const scheme of ['light', 'dark'] as const) {
+    it(`has no violations with every kind of control on screen (${scheme})`, async () => {
+      const session = cdp() as unknown as { send(method: string, params: unknown): Promise<unknown> };
+      await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+      try {
+        expect(matchMedia('(prefers-color-scheme: dark)').matches).toBe(scheme === 'dark');
+        const e = await make([
+          { filter: 'exposure', params: {}, mask: { kind: 'radial', center: [0.5, 0.5], radius: [0.3, 0.3], feather: 0.5 } },
+          { filter: 'curves', params: {} },
+          { filter: 'convolve', params: {} },
+          { filter: 'colorGrading', params: {} },
+          { filter: 'applyLut', params: {} },
+          { filter: 'adaptiveThreshold', params: {} },
+        ]);
+        e.click('#m1-edit');
+        for (const d of e.el.shadowRoot!.querySelectorAll('details')) d.open = true;
+        await e.el.whenRendered();
+        expect(await audit(e.el)).toEqual([]);
+        e.click('#g-crop');
+        await e.el.whenRendered();
+        expect(await audit(e.el)).toEqual([]);
+      } finally {
+        await session.send('Emulation.setEmulatedMedia', { features: [] });
+      }
+    });
+  }
+});

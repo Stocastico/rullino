@@ -15,6 +15,7 @@
   "dependencies": {
     "@rullino/codecs": "workspace:*",
     "@rullino/core": "workspace:*",
+    "@rullino/editor": "workspace:*",
     "@rullino/filters": "workspace:*",
     "@rullino/ml": "workspace:*",
     "@rullino/presets": "workspace:*",

@@ -1,5 +1,5 @@
 import type { Geometry } from '@rullino/core';
-import { makeDraggable } from './drag';
+import { makeDraggable, makeNudgeable } from './drag';
 
 // On-image crop editing: the frame is shown uncropped, with the crop rectangle, darkened outside,
 // four corner handles and a draggable body. Coordinates are the frame's display pixels
@@ -28,7 +28,11 @@ export function fitAspect(crop: Crop, w: number, h: number, aspect: number): Cro
   return { x: crop.x + (crop.width - width) / 2, y: crop.y + (crop.height - height) / 2, width, height };
 }
 
-export function createCropOverlay(svg: SVGSVGElement, onChange: (crop: Crop) => void): CropOverlay {
+/** What each handle is called by assistive technology: the four corners and the frame itself (`body`). */
+export type CropHandle = 'tl' | 'tr' | 'br' | 'bl' | 'body';
+const LABELS: Record<CropHandle, string> = { tl: 'Crop: top left corner', tr: 'Crop: top right corner', br: 'Crop: bottom right corner', bl: 'Crop: bottom left corner', body: 'Crop: frame' };
+
+export function createCropOverlay(svg: SVGSVGElement, onChange: (crop: Crop) => void, label: (handle: CropHandle) => string = (h) => LABELS[h]): CropOverlay {
   let crop: Crop = { x: 0, y: 0, width: 1, height: 1 };
   let size: [number, number] = [1, 1];
   let aspect: number | undefined;
@@ -59,27 +63,34 @@ export function createCropOverlay(svg: SVGSVGElement, onChange: (crop: Crop) => 
     }
   };
 
-  const drag = (node: SVGElement, move: (u: number, v: number, start: { u: number; v: number; crop: Crop }) => Crop) =>
+  /** `at` is where the handle is now, for moving it with the arrow keys. */
+  const drag = (node: SVGElement, name: CropHandle, at: () => readonly [number, number], move: (u: number, v: number, start: { u: number; v: number; crop: Crop }) => Crop) => {
+    const apply = (next: Crop) => {
+      crop = next;
+      update();
+      onChange(crop);
+    };
     makeDraggable(node, svg, (u0, v0) => {
       const start = { u: u0, v: v0, crop };
-      return (u, v) => {
-        crop = move(u, v, start);
-        update();
-        onChange(crop);
-      };
+      return (u, v) => apply(move(u, v, start));
     });
+    makeNudgeable(node, label(name), (du, dv) => {
+      const [u, v] = at();
+      apply(move(u + du, v + dv, { u, v, crop }));
+    });
+  };
 
   // Moving keeps the size and stays inside the frame.
-  drag(body, (u, v, s) => ({
+  drag(body, 'body', () => [crop.x, crop.y], (u, v, s) => ({
     ...s.crop,
     x: clamp(s.crop.x + u - s.u, 0, 1 - s.crop.width),
     y: clamp(s.crop.y + v - s.v, 0, 1 - s.crop.height),
   }));
   // A corner moves against the opposite one, which stays put.
   for (const [name, c] of corners) {
-    drag(c, (u, v, s) => {
-      const left = name === 'tl' || name === 'bl';
-      const top = name === 'tl' || name === 'tr';
+    const left = name === 'tl' || name === 'bl';
+    const top = name === 'tl' || name === 'tr';
+    drag(c, name, () => [left ? crop.x : crop.x + crop.width, top ? crop.y : crop.y + crop.height], (u, v, s) => {
       const ax = left ? s.crop.x + s.crop.width : s.crop.x;
       const ay = top ? s.crop.y + s.crop.height : s.crop.y;
       let width = clamp(left ? ax - u : u - ax, MIN, left ? ax : 1 - ax);

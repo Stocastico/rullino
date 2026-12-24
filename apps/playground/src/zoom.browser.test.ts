@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachZoom, FIT, updateHandleScale, type View } from './zoom';
-import { press } from './test-utils';
+import { press } from '../../../packages/editor/src/test-utils';
 
 function setup() {
   const viewport = document.createElement('div');

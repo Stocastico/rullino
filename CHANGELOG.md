@@ -13,6 +13,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ### Added
 
+- **editor**: undo and redo (buttons, `undo()` / `redo()`, Ctrl+Z; one drag is one step), *Show the original*, crop with proportions, rotate, flip and straighten, and masks per step (linear, radial, brush), all edited on the picture; widgets for curves, colours, kernels and looks, with grouped params folded (#195). The handles and curve points also move with the arrow keys, the focus survives a redraw, and axe runs on the element in CI, light and dark. Exported from the model: `setMask`, `setGeometry`, `paramValue`; `Control` has the new kinds and a `group`.
 - **mcp**: the `render` tool takes `set`, `rows` and `nameColumn` and `validate` takes `set`, for template documents (#190).
 - **spec**: conformance cases for templates (a template with defaults parses and renders; an unknown use, a default out of range and a variable named like an input are refused) (#190).
 - **core, node**: templates (#190, RFC `docs/design/templates.md`): a v3 edit document can have `variables` (number, boolean, enum, colour, with limits, defaults and labels) used as `{ "$var": "name" }`; `resolveTemplate` and `describeTemplate` in `@rullino/core`, `parseEdit` renders a template with its defaults, and the JSON Schema knows both. The CLI took `--set name=value`, `--rows data.csv` (one output per row) and `--name-column`, and `validate --set`.
@@ -27,6 +28,9 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ### Fixed
 
+- **editor**: opening a document and saving it back lost what the inspector had no widget for: curves, colours, kernels, looks (LUTs) and every mask. The whole document now survives. `ModelStep.params` is typed `Record<string, unknown>` for it.
+- **editor**: in dark mode the buttons and menus were light on light; the element gives its GPU device back when it leaves the page; a failed export shows in the status line; `patch`, which needs an image a document cannot carry, is no longer offered, and `inpaint` starts with the mask it needs instead of failing.
+- **editor**: `konva` is no longer a peer dependency (the package never used it).
 - **CLI**: `rullino render` could overwrite an original when input and output folder are the same and the two names differ only in case (`IMG.JPG` rendered to `IMG.jpg` on macOS or Windows), or when the output is a link to the input. It now compares files, not names, and refuses.
 - **CLI**: Ctrl+C during `rullino render` stops after the current photo and says how many are left (exit 1); the first one was ignored.
 

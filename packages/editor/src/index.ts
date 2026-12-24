@@ -1,2 +1,3 @@
-export { defineRullinoEditor, DEFAULT_STRINGS, type EditorStrings, type RullinoEditor } from './element';
-export { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setParam, toDocument, toSteps, type Control, type EditorModel, type ModelStep } from './model';
+export { defineRullinoEditor, type RullinoEditor } from './element';
+export { DEFAULT_STRINGS, type EditorStrings } from './strings';
+export { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, paramValue, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, toSteps, type Control, type EditorModel, type ModelStep } from './model';
