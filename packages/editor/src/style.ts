@@ -37,6 +37,8 @@ li, [part~="geometry"] { border: 1px solid var(--_border); border-radius: var(--
 summary { cursor: pointer; }
 details details, li > details { margin-top: .4rem; }
 .control { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .1rem .5rem; margin-top: .4rem; }
+.control.buttons { display: flex; }
+.control.buttons > button { flex: 1; }
 .control > label { grid-column: 1 / -1; }
 .control.inline > label { grid-column: auto; }
 .control input[type=range] { width: 100%; margin: 0; }
