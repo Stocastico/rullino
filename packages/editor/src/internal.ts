@@ -1,0 +1,7 @@
+// The editor's widgets, for the playground (one implementation of each, two pages that use it).
+// Unstable: they may change in any release (semver covers only the package root).
+export { fitAspect, createCropOverlay, type CropOverlay } from './crop-overlay';
+export { renderCurveEditor, type CurveEditor } from './curve-editor';
+export { capture, makeDraggable, type DragMove } from './drag';
+export { History, type HistoryOptions } from './history';
+export { createMaskOverlay, type MaskOverlay, type OverlayTools } from './mask-overlay';

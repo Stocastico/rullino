@@ -1,5 +1,5 @@
 import { defaultParams, resolveParams, type LinearImage, type Lut, type Param, type ParamSchema, type ParamValues } from '@rullino/core';
-import { renderCurveEditor } from './curve-editor';
+import { renderCurveEditor } from '@rullino/editor/internal';
 import { describeLut, readLutFile } from './lut-file';
 
 // Builds the parameter UI for a filter straight from its schema: a new filter gets

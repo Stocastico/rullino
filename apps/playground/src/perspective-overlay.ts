@@ -1,5 +1,5 @@
 import { validateGeometry, IDENTITY_GEOMETRY, type Vec2 } from '@rullino/core';
-import { makeDraggable } from './drag';
+import { makeDraggable } from '@rullino/editor/internal';
 
 // On-image perspective editing: four handles (top-left, top-right, bottom-right, bottom-left)
 // placed on the corners of something that should be rectangular; on Done that quadrilateral fills

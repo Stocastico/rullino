@@ -112,6 +112,9 @@ importers:
       '@rullino/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@rullino/editor':
+        specifier: workspace:*
+        version: link:../../packages/editor
       '@rullino/filters':
         specifier: workspace:*
         version: link:../../packages/filters
