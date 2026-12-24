@@ -53,5 +53,8 @@
   "files": [
     "dist",
     "LICENSE"
-  ]
+  ],
+  "devDependencies": {
+    "axe-core": "^4.14.1"
+  }
 }

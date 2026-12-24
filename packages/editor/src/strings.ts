@@ -1,0 +1,110 @@
+/** Every text of the interface but the filters' own names and descriptions, which come from their schemas. */
+export interface EditorStrings {
+  addEffect: string;
+  export: string;
+  remove: string;
+  moveUp: string;
+  moveDown: string;
+  enabled: string;
+  noEffects: string;
+  rendering: string;
+  ready: string;
+  failed: string;
+  preview: string;
+  undo: string;
+  redo: string;
+  compare: string;
+  noLook: string;
+  curvePoint: string;
+  row: string;
+  column: string;
+  geometry: string;
+  rotateLeft: string;
+  rotateRight: string;
+  flipHorizontal: string;
+  flipVertical: string;
+  straighten: string;
+  crop: string;
+  cropTopLeft: string;
+  cropTopRight: string;
+  cropBottomRight: string;
+  cropBottomLeft: string;
+  cropFrame: string;
+  aspect: string;
+  aspectFree: string;
+  aspectOriginal: string;
+  resetGeometry: string;
+  mask: string;
+  maskNone: string;
+  maskLinear: string;
+  maskRadial: string;
+  maskBrush: string;
+  maskEdit: string;
+  maskInvert: string;
+  maskOpacity: string;
+  maskFeather: string;
+  maskStart: string;
+  maskEnd: string;
+  maskCenter: string;
+  maskWidth: string;
+  maskHeight: string;
+  brushErase: string;
+  brushSize: string;
+  brushHardness: string;
+  maskClear: string;
+}
+
+export const DEFAULT_STRINGS: EditorStrings = {
+  addEffect: 'Add an effect',
+  export: 'Export',
+  remove: 'Remove',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  enabled: 'Enabled',
+  noEffects: 'No effects yet. Add one from the menu.',
+  rendering: 'Rendering…',
+  ready: 'Ready',
+  failed: 'Could not render',
+  preview: 'Preview',
+  undo: 'Undo',
+  redo: 'Redo',
+  compare: 'Show the original',
+  noLook: 'None',
+  curvePoint: 'point',
+  row: 'row',
+  column: 'column',
+  geometry: 'Crop and rotate',
+  rotateLeft: 'Rotate left',
+  rotateRight: 'Rotate right',
+  flipHorizontal: 'Flip horizontally',
+  flipVertical: 'Flip vertically',
+  straighten: 'Straighten',
+  crop: 'Crop on the picture',
+  cropTopLeft: 'Crop: top left corner',
+  cropTopRight: 'Crop: top right corner',
+  cropBottomRight: 'Crop: bottom right corner',
+  cropBottomLeft: 'Crop: bottom left corner',
+  cropFrame: 'Crop: frame',
+  aspect: 'Proportions',
+  aspectFree: 'Free',
+  aspectOriginal: 'Original',
+  resetGeometry: 'Reset',
+  mask: 'Mask',
+  maskNone: 'Whole picture',
+  maskLinear: 'Linear gradient',
+  maskRadial: 'Radial gradient',
+  maskBrush: 'Brush',
+  maskEdit: 'Edit on the picture',
+  maskInvert: 'Invert',
+  maskOpacity: 'Opacity',
+  maskFeather: 'Feather',
+  maskStart: 'Mask: start of the gradient',
+  maskEnd: 'Mask: end of the gradient',
+  maskCenter: 'Mask: centre',
+  maskWidth: 'Mask: width',
+  maskHeight: 'Mask: height',
+  brushErase: 'Erase',
+  brushSize: 'Brush size',
+  brushHardness: 'Brush hardness',
+  maskClear: 'Clear',
+};

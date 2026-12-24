@@ -1,71 +1,26 @@
 // <rullino-editor>: a framework-free custom element. Set `image` (ImageData, ImageBitmap or Blob) and
 // optionally `document` (any edit document that is one chain); it draws a live preview with
 // @rullino/web (WebGPU, else the CPU in a worker), an inspector generated from the filters' schemas,
-// and tells the page what the user did: `change` ({ document }) after each edit, `export`
-// ({ blob }) when the Export button is pressed. Style it with the --rullino-* custom properties and
-// the ::part() names (preview, inspector, add, steps, step, remove, export, status); replace its
-// texts with `strings`. Inside, the model is `model.ts`, which has no DOM and its own tests.
+// crop and masks edited on the picture, undo and compare, and tells the page what the user did:
+// `change` ({ document }) after each edit, `export` ({ blob }) when the Export button is pressed.
+// Style it with the --rullino-* custom properties and the ::part() names (see the README); replace
+// its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
+// `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts` and `mask-overlay.ts` the
+// handles on the picture; this file ties them to the model, the history and the renderer.
+import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type Mask } from '@rullino/core';
+import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
-import { addStep, availableFilters, controlsFor, fromDocument, moveStep, removeStep, setEnabled, setParam, toDocument, emptyModel, type Control, type EditorModel } from './model';
-
-export interface EditorStrings {
-  addEffect: string;
-  export: string;
-  remove: string;
-  moveUp: string;
-  moveDown: string;
-  enabled: string;
-  noEffects: string;
-  rendering: string;
-  ready: string;
-  failed: string;
-}
-
-export const DEFAULT_STRINGS: EditorStrings = {
-  addEffect: 'Add an effect',
-  export: 'Export',
-  remove: 'Remove',
-  moveUp: 'Move up',
-  moveDown: 'Move down',
-  enabled: 'Enabled',
-  noEffects: 'No effects yet. Add one from the menu.',
-  rendering: 'Rendering…',
-  ready: 'Ready',
-  failed: 'Could not render',
-};
+import { createCropOverlay, type CropOverlay } from './crop-overlay';
+import { el } from './dom';
+import { History } from './history';
+import { section, stepControls, type InspectorHost } from './inspector';
+import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type ModelStep } from './model';
+import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
+import { DEFAULT_STRINGS, type EditorStrings } from './strings';
+import { STYLE } from './style';
 
 const PREVIEW_SIDE = 960;
-
-const STYLE = `
-:host { display: block; font: 14px/1.4 var(--rullino-font, system-ui, sans-serif); color: var(--rullino-text, #1b1d24); background: var(--rullino-bg, #fff); }
-:host([hidden]) { display: none; }
-[part~="root"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 20rem); gap: var(--rullino-gap, 1rem); }
-@media (max-width: 40rem) { [part~="root"] { grid-template-columns: 1fr; } }
-canvas { max-width: 100%; height: auto; background: var(--rullino-canvas, #eee); border-radius: var(--rullino-radius, 6px); }
-[part~="inspector"] { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
-select, button, input[type=range] { font: inherit; }
-select, button { padding: .35rem .6rem; border: 1px solid var(--rullino-border, #c8ccd6); border-radius: var(--rullino-radius, 6px); background: var(--rullino-control, #f6f7fa); color: inherit; }
-button[part~="export"] { background: var(--rullino-accent, #2b59c3); border-color: var(--rullino-accent, #2b59c3); color: var(--rullino-accent-text, #fff); }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--rullino-accent, #2b59c3); outline-offset: 2px; }
-ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
-li { border: 1px solid var(--rullino-border, #c8ccd6); border-radius: var(--rullino-radius, 6px); padding: .5rem; }
-li header { display: flex; align-items: center; gap: .4rem; }
-li header strong { flex: 1; min-width: 0; }
-.control { display: grid; grid-template-columns: 1fr auto; gap: .1rem .5rem; margin-top: .4rem; }
-.control label { grid-column: 1 / -1; }
-.control input[type=range] { width: 100%; }
-.empty, [part~="status"] { color: var(--rullino-muted, #5b6070); margin: 0; }
-@media (prefers-color-scheme: dark) { :host { color: var(--rullino-text, #e8e9ee); background: var(--rullino-bg, #16181d); } }
-`;
-
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Omit<Partial<HTMLElementTagNameMap[K]>, 'part'> & { part?: string } = {} as never, ...children: (Node | string)[]) => {
-  const node = document.createElement(tag);
-  const { part, ...rest } = props;
-  Object.assign(node, rest);
-  if (part) node.setAttribute('part', part);
-  node.append(...children);
-  return node;
-};
 
 async function toImageData(input: ImageData | ImageBitmap | Blob): Promise<ImageData> {
   if (input instanceof ImageData) return input;
@@ -88,11 +43,23 @@ function shrink(image: ImageData, side: number): { image: ImageData; scale: numb
   return { image: g.getImageData(0, 0, small.width, small.height), scale: small.width / image.width };
 }
 
+/** What is being edited on the picture. */
+type OnPicture = { readonly kind: 'crop' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
+
+const overlaySvg = (name: string) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', `overlay ${name}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  return svg;
+};
+
 export function defineRullinoEditor(tag = 'rullino-editor'): void {
   if (customElements.get(tag)) return;
   customElements.define(tag, class RullinoEditorElement extends HTMLElement implements RullinoEditor {
     #root = this.attachShadow({ mode: 'open' });
+    /** What is on screen; `#history` gets it when the gesture that is changing it ends. */
     #model: EditorModel = emptyModel();
+    #history = new History(this.#model);
     #source: ImageData | undefined;
     #preview: { image: ImageData; scale: number } | undefined;
     #strings: EditorStrings = DEFAULT_STRINGS;
@@ -100,14 +67,65 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #pending: Promise<unknown> = Promise.resolve();
     #dirty = false;
     #running = false;
-    #canvas = el('canvas', { part: 'preview' });
-    #status = el('p', { part: 'status' });
+    /** A pointer is down in the editor: its edits are one undo step. */
+    #gesture = false;
+    /** The page has not been told of the last edit yet (brush strokes are told when they end: a document with a raster is large). */
+    #untold = false;
+    #comparing = false;
+    #onPicture: OnPicture;
+    #aspect: Aspect = 'free';
+    #brush: Brush = { erase: false, radius: 0.05, hardness: 0.5 };
+    #open = new Set<string>();
+    #curveTab = new Map<number, string>();
+
+    #canvas = el('canvas', { part: 'preview', attrs: { role: 'img' } });
+    #status = el('p', { part: 'status', attrs: { 'aria-live': 'polite' } });
     #steps = el('ol', { part: 'steps' });
+    #undo = el('button', { id: 'undo', type: 'button', part: 'undo' });
+    #redo = el('button', { id: 'redo', type: 'button', part: 'redo' });
+    #compare = el('button', { id: 'compare', type: 'button', part: 'compare' });
+    #cropSvg = overlaySvg('crop-overlay');
+    #maskSvg = overlaySvg('mask-overlay');
+    #crop: CropOverlay = createCropOverlay(
+      this.#cropSvg,
+      (crop) => this.#dragged(setGeometry(this.#model, { ...this.#geometry, crop })),
+      (h) => this.#strings[({ body: 'cropFrame', tl: 'cropTopLeft', tr: 'cropTopRight', br: 'cropBottomRight', bl: 'cropBottomLeft' } as const)[h]],
+    );
+    #mask: MaskOverlay = createMaskOverlay(this.#maskSvg, (mask) => this.#onPicture?.kind === 'mask' && this.#dragged(setMask(this.#model, this.#onPicture.uid, mask)), () => {}, {
+      tool: () => (this.#brush.erase ? 'erase' : 'paint'),
+      brush: () => this.#brush,
+      wand() {},
+      object() {},
+      fit: (m) => ({ ...m, raster: resampleRaster(m.raster, ...brushRaster(this.#geometry, ...this.#size!)) }),
+      label: (h) => this.#strings[({ from: 'maskStart', to: 'maskEnd', center: 'maskCenter', rx: 'maskWidth', ry: 'maskHeight' } as const)[h]],
+    });
+
+    constructor() {
+      super();
+      this.#undo.addEventListener('click', () => this.undo());
+      this.#redo.addEventListener('click', () => this.redo());
+      this.#compare.addEventListener('click', () => {
+        this.#comparing = !this.#comparing;
+        this.#refresh();
+        this.#schedule();
+      });
+      this.#root.addEventListener('pointerdown', () => this.#startGesture(), { capture: true });
+      this.addEventListener('keydown', (e) => this.#key(e));
+    }
 
     connectedCallback() {
       if (this.#root.childElementCount === 0) this.#build();
       const src = this.getAttribute('src');
       if (src && !this.#source) void this.#load(fetch(src).then((r) => r.blob()));
+    }
+
+    /** Gives the GPU back once the element has left the page (not when it only moves within it). */
+    disconnectedCallback() {
+      void this.whenRendered().then(() => {
+        if (this.isConnected) return;
+        void this.#renderer?.then((r) => r.destroy(), () => {});
+        this.#renderer = undefined;
+      });
     }
 
     get strings(): EditorStrings {
@@ -123,6 +141,9 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
     set document(doc: unknown) {
       this.#model = fromDocument(doc); // throws on a bad document: the current edit stays
+      this.#history = new History(this.#model); // the page's doing, not the user's: nothing to undo
+      this.#onPicture = undefined;
+      this.#untold = false;
       this.#build();
       this.#schedule();
     }
@@ -143,26 +164,119 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#edit(addStep(this.#model, filter));
     }
 
+    undo() {
+      this.#travel(() => this.#history.undo());
+    }
+
+    redo() {
+      this.#travel(() => this.#history.redo());
+    }
+
+    get #geometry(): Geometry {
+      return this.#model.geometry ?? IDENTITY_GEOMETRY;
+    }
+
+    get #size(): [number, number] | undefined {
+      return this.#source && [this.#source.width, this.#source.height];
+    }
+
     #load(input: Promise<ImageData | ImageBitmap | Blob>) {
       const done = input.then(toImageData).then((image) => {
         this.#source = image;
         this.#preview = shrink(image, PREVIEW_SIDE);
+        this.#build(); // the crop and the brush need a picture
         this.#schedule();
       });
-      this.#pending = Promise.all([this.#pending, done.catch((e) => this.#say(`${this.#strings.failed}: ${(e as Error).message}`))]);
-      return done;
+      this.#track(done.catch((e) => this.#fail(e)));
+    }
+
+    #track(work: Promise<unknown>) {
+      this.#pending = Promise.all([this.#pending, work]);
     }
 
     #say(text: string) {
       this.#status.textContent = text;
     }
 
-    /** A change made by the user: update, redraw, tell the page. */
+    #fail(e: unknown) {
+      this.#say(`${this.#strings.failed}: ${(e as Error).message}`);
+    }
+
+    // ---- Edits. Three ways in: #edit (a click: the panels may change with it), #live + #commit
+    // (a control that keeps its own state while it moves) and #dragged (handles on the picture and curves).
+
+    /** One finished change that may add or remove controls. */
     #edit(model: EditorModel) {
-      this.#model = model;
+      this.#live(model);
+      this.#commit();
       this.#build();
+    }
+
+    #live(model: EditorModel, tell = true) {
+      this.#model = model;
+      this.#comparing = false; // an edit is made to be seen
+      this.#untold = true;
+      this.#refresh();
       this.#schedule();
-      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(model) }, bubbles: true, composed: true }));
+      if (tell) this.#tell();
+    }
+
+    #commit() {
+      this.#history.record(this.#model);
+      if (this.#untold) this.#tell();
+      this.#refresh();
+    }
+
+    #dragged(model: EditorModel) {
+      const painting = this.#gesture && this.#onPicture?.kind === 'mask' && this.#maskOnPicture()?.kind === 'raster';
+      this.#live(model, !painting);
+      if (!this.#gesture) this.#commit();
+    }
+
+    #tell() {
+      this.#untold = false;
+      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model) }, bubbles: true, composed: true }));
+    }
+
+    /** From a press inside the editor to its release anywhere. */
+    #startGesture() {
+      if (this.#gesture) return;
+      this.#gesture = true;
+      const targets = [window, this.#root];
+      const end = () => {
+        for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.removeEventListener(type, end);
+        this.#gesture = false;
+        this.#commit();
+      };
+      for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.addEventListener(type, end);
+    }
+
+    #travel(go: () => EditorModel | undefined) {
+      this.#commit(); // a change still under way is undone as a whole
+      const model = go();
+      if (!model) return;
+      this.#live(model);
+      this.#build();
+    }
+
+    #key(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const typed = e.composedPath()[0];
+      if (typed instanceof HTMLInputElement && typed.type === 'number') return; // the field's own undo
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) this.redo();
+      else this.undo();
+    }
+
+    // ---- The picture.
+
+    /** What the preview shows: the edit, the original while comparing, the uncropped frame while cropping. */
+    #shown() {
+      let m = this.#comparing ? { ...this.#model, steps: [] } : this.#model;
+      if (this.#onPicture?.kind === 'crop' && !this.#comparing) m = setGeometry(m, { ...this.#geometry, crop: IDENTITY_GEOMETRY.crop });
+      return toDocument(m);
     }
 
     /** Renders the latest state; edits that arrive during a render coalesce into one more. */
@@ -178,19 +292,33 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           this.#say(this.#strings.rendering);
           try {
             const r = await (this.#renderer ??= createRenderer());
-            const out = await r.pixels(preview.image, toDocument(this.#model), { scale: preview.scale });
+            const out = await r.pixels(preview.image, this.#shown(), { scale: preview.scale });
             this.#canvas.width = out.width;
             this.#canvas.height = out.height;
             this.#canvas.getContext('2d')!.putImageData(out, 0, 0);
+            this.#showOverlays();
             this.#say(this.#strings.ready);
           } catch (e) {
-            this.#say(`${this.#strings.failed}: ${(e as Error).message}`);
+            this.#fail(e);
           }
         }
         this.#running = false;
       };
-      const p = run();
-      this.#pending = Promise.all([this.#pending, p]);
+      this.#track(run());
+    }
+
+    #maskOnPicture(): Mask | undefined {
+      const p = this.#onPicture;
+      return p?.kind === 'mask' ? this.#model.steps.find((s) => s.uid === p.uid)?.mask : undefined;
+    }
+
+    #showOverlays() {
+      const size = this.#comparing ? undefined : this.#size;
+      if (size && this.#onPicture?.kind === 'crop') {
+        const frame = frameSize(this.#geometry, ...size);
+        this.#crop.show(this.#geometry.crop, ...frame, aspectRatio(this.#aspect, frame));
+      } else this.#crop.hide();
+      this.#mask.show(size && this.#maskOnPicture(), this.#canvas.width, this.#canvas.height);
     }
 
     async #export() {
@@ -200,78 +328,154 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.dispatchEvent(new CustomEvent('export', { detail: { blob }, bubbles: true, composed: true }));
     }
 
-    #control(uid: number, c: Control): HTMLElement {
-      const id = `s${uid}-${c.key}`;
-      const step = this.#model.steps.find((s) => s.uid === uid)!;
-      const value = step.params[c.key] ?? c.default;
-      const box = el('div', { className: 'control' });
-      const label = el('label', { htmlFor: id, title: c.description }, c.label);
-      if (c.kind === 'slider') {
-        const out = el('output', { htmlFor: id } as never, String(value));
-        const input = el('input', { id, name: c.key, type: 'range', min: String(c.min), max: String(c.max), step: String(c.step), value: String(value) });
-        input.addEventListener('input', () => {
-          out.textContent = input.value;
-          this.#model = setParam(this.#model, uid, c.key, Number(input.value));
-          this.#schedule();
-          this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model) }, bubbles: true, composed: true }));
-        });
-        box.append(label, input, out);
-      } else if (c.kind === 'switch') {
-        const input = el('input', { id, name: c.key, type: 'checkbox', checked: Boolean(value) });
-        input.addEventListener('change', () => this.#edit(setParam(this.#model, uid, c.key, input.checked)));
-        box.append(label, input);
-      } else {
-        const select = el('select', { id, name: c.key });
-        for (const [k, text] of Object.entries(c.options)) select.append(el('option', { value: k, selected: k === value }, text));
-        select.addEventListener('change', () => this.#edit(setParam(this.#model, uid, c.key, select.value)));
-        box.append(label, select);
-      }
-      return box;
+    // ---- The panels.
+
+    /** What changes without a rebuild. */
+    #refresh() {
+      this.#undo.disabled = !this.#history.canUndo && this.#history.current === this.#model;
+      this.#redo.disabled = !this.#history.canRedo;
+      this.#compare.setAttribute('aria-pressed', String(this.#comparing));
     }
 
-    #build() {
-      const t = this.#strings;
-      this.#steps.replaceChildren();
-      const labels = new Map(availableFilters().map((f) => [f.id, f.label]));
-      for (const s of this.#model.steps) {
-        const enabled = el('input', { type: 'checkbox', checked: s.enabled, title: t.enabled });
-        enabled.setAttribute('aria-label', `${t.enabled}: ${labels.get(s.filter)}`);
-        enabled.addEventListener('change', () => this.#edit(setEnabled(this.#model, s.uid, enabled.checked)));
-        const button = (label: string, text: string, part: string, f: () => void) => {
-          const b = el('button', { type: 'button', textContent: text, title: label, part });
-          b.setAttribute('aria-label', `${label}: ${labels.get(s.filter)}`);
-          b.addEventListener('click', f);
-          return b;
-        };
-        const header = el('header', {}, enabled, el('strong', {}, labels.get(s.filter) ?? s.filter),
-          button(t.moveUp, '↑', 'move', () => this.#edit(moveStep(this.#model, s.uid, -1))),
-          button(t.moveDown, '↓', 'move', () => this.#edit(moveStep(this.#model, s.uid, 1))),
-          button(t.remove, '×', 'remove', () => this.#edit(removeStep(this.#model, s.uid))));
-        this.#steps.append(el('li', { part: 'step' }, header, ...controlsFor(s.filter).map((c) => this.#control(s.uid, c))));
-      }
-      if (this.#model.steps.length === 0) this.#steps.append(el('li', { className: 'empty' }, t.noEffects));
+    #editOnPicture(what: OnPicture) {
+      this.#onPicture = what;
+      this.#build();
+      this.#schedule(); // cropping shows the whole frame
+    }
 
-      const menu = el('select', { part: 'add' });
-      menu.setAttribute('aria-label', t.addEffect);
-      menu.append(el('option', { value: '', textContent: t.addEffect }));
+    #inspectorHost(): InspectorHost {
+      return {
+        strings: this.#strings,
+        open: this.#open,
+        curveTab: this.#curveTab,
+        edits: (uid, key) => ({ live: (v) => this.#live(setParam(this.#model, uid, key, v)), commit: () => this.#commit() }),
+        dragged: (uid, key, v) => this.#dragged(setParam(this.#model, uid, key, v)),
+      };
+    }
+
+    #geometrySection(): HTMLElement {
+      const editor = this;
+      const panel = geometryPanel({
+        strings: this.#strings,
+        get geometry() {
+          return editor.#geometry;
+        },
+        cropping: this.#onPicture?.kind === 'crop',
+        aspect: this.#aspect,
+        size: this.#size,
+        edits: { live: (g) => this.#live(setGeometry(this.#model, g)), commit: () => this.#commit() },
+        set: (g) => this.#edit(setGeometry(this.#model, g)),
+        crop: (on) => this.#editOnPicture(on ? { kind: 'crop' } : undefined),
+        chooseAspect: (a) => {
+          this.#aspect = a;
+          this.#showOverlays();
+        },
+      });
+      const node = section({ open: this.#open }, 'geometry', this.#strings.geometry, ...panel);
+      node.setAttribute('part', 'geometry');
+      return node;
+    }
+
+    #maskSection(step: ModelStep): HTMLElement {
+      const editor = this;
+      const { uid } = step;
+      const set = (mask: Mask | undefined) => this.#edit(setMask(this.#model, uid, mask));
+      const current = () => this.#model.steps.find((s) => s.uid === uid)?.mask;
+      const panel = maskPanel(
+        {
+          strings: this.#strings,
+          brush: this.#brush,
+          get mask() {
+            return editor.#model.steps.find((s) => s.uid === uid)?.mask;
+          },
+          required: (filters.find((f) => f.id === step.filter) as { usesMask?: boolean }).usesMask === true,
+          editing: this.#onPicture?.kind === 'mask' && this.#onPicture.uid === uid,
+          size: this.#size,
+          edits: { live: (m) => this.#live(setMask(this.#model, uid, m)), commit: () => this.#commit() },
+          choose: (kind) => {
+            this.#onPicture = kind === 'none' ? undefined : { kind: 'mask', uid }; // a new mask is there to be placed
+            set(kind === 'none' ? undefined : newMask(kind, current(), this.#size ? brushRaster(this.#geometry, ...this.#size) : [1, 1]));
+          },
+          set,
+          edit: (on) => this.#editOnPicture(on ? { kind: 'mask', uid } : undefined),
+        },
+        uid,
+      );
+      const node = section({ open: this.#open }, `${uid}-mask`, this.#strings.mask, ...panel);
+      node.setAttribute('part', 'mask');
+      return node;
+    }
+
+    #step(s: ModelStep, label: string): HTMLElement {
+      const t = this.#strings;
+      const enabled = el('input', { id: `s${s.uid}-enabled`, type: 'checkbox', checked: s.enabled, title: t.enabled, attrs: { 'aria-label': `${t.enabled}: ${label}` } });
+      enabled.addEventListener('change', () => this.#edit(setEnabled(this.#model, s.uid, enabled.checked)));
+      const button = (name: string, title: string, text: string, part: string, f: () => EditorModel) => {
+        const b = el('button', { id: `s${s.uid}-${name}`, type: 'button', textContent: text, title, part, attrs: { 'aria-label': `${title}: ${label}` } });
+        b.addEventListener('click', () => this.#edit(f()));
+        return b;
+      };
+      const header = el('div', { className: 'step-header' }, enabled, el('strong', {}, label),
+        button('up', t.moveUp, '↑', 'move', () => moveStep(this.#model, s.uid, -1)),
+        button('down', t.moveDown, '↓', 'move', () => moveStep(this.#model, s.uid, 1)),
+        button('remove', t.remove, '×', 'remove', () => removeStep(this.#model, s.uid)));
+      return el('li', { part: 'step' }, header, ...stepControls(this.#inspectorHost(), s), this.#maskSection(s));
+    }
+
+    #effectMenu(): HTMLElement {
+      const t = this.#strings;
+      const node = el('select', { id: 'add', part: 'add', attrs: { 'aria-label': t.addEffect } }, el('option', { value: '' }, t.addEffect));
       const groups = new Map<string, HTMLOptGroupElement>();
-      for (const f of availableFilters().filter((f) => controlsFor(f.id).length > 0)) {
+      for (const f of availableFilters()) {
         let g = groups.get(f.category);
         if (!g) groups.set(f.category, (g = el('optgroup', { label: f.category })));
         g.append(el('option', { value: f.id }, f.label));
       }
-      menu.append(...groups.values());
-      menu.addEventListener('change', () => {
-        if (menu.value) this.#edit(addStep(this.#model, menu.value));
-      });
-      const exportButton = el('button', { type: 'button', part: 'export', textContent: t.export });
-      exportButton.addEventListener('click', () => void this.#export());
-      this.#status.setAttribute('aria-live', 'polite');
+      node.append(...groups.values());
+      node.addEventListener('change', () => node.value && this.addStep(node.value));
+      return node;
+    }
+
+    /** Draws the interface again from the state. The focus stays on the control it was on, or goes to the menu if that is gone. */
+    #build() {
+      const t = this.#strings;
+      const focused = this.#root.activeElement?.id;
+      const labels = new Map(filters.map((f) => [f.id, f.label]));
+      if (this.#onPicture?.kind === 'mask' && !this.#maskOnPicture()) this.#onPicture = undefined;
+
+      this.#canvas.setAttribute('aria-label', t.preview);
+      this.#undo.textContent = t.undo;
+      this.#redo.textContent = t.redo;
+      this.#compare.textContent = t.compare;
+      this.#steps.replaceChildren(...this.#model.steps.map((s) => this.#step(s, labels.get(s.filter)!)));
+      if (this.#model.steps.length === 0) this.#steps.append(el('li', { className: 'empty' }, t.noEffects));
+      const exportButton = el('button', { id: 'export', type: 'button', part: 'export', textContent: t.export });
+      exportButton.addEventListener('click', () => this.#track(this.#export().catch((e) => this.#fail(e))));
 
       this.#root.replaceChildren(
         el('style', { textContent: STYLE }),
-        el('div', { part: 'root' }, this.#canvas, el('div', { part: 'inspector' }, menu, this.#steps, exportButton, this.#status)),
+        el(
+          'div',
+          { part: 'root' },
+          el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg),
+          el(
+            'div',
+            { part: 'inspector' },
+            el('div', { className: 'buttons', part: 'toolbar' }, this.#undo, this.#redo, this.#compare),
+            this.#geometrySection(),
+            this.#effectMenu(),
+            this.#steps,
+            exportButton,
+            this.#status,
+          ),
+        ),
       );
+      this.#refresh();
+      this.#showOverlays();
+      if (focused) {
+        const again = this.#root.getElementById(focused);
+        (again && !(again as HTMLButtonElement).disabled ? again : this.#root.getElementById('add'))?.focus();
+      }
     }
   });
 }
@@ -287,6 +491,9 @@ export interface RullinoEditor extends HTMLElement {
   /** Resolves when the preview shows the latest state. */
   whenRendered(): Promise<void>;
   addStep(filter: string): void;
+  /** Takes back the user's last edit, or makes it again; both fire `change`. */
+  undo(): void;
+  redo(): void;
 }
 
 declare global {

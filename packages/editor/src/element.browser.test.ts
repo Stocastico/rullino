@@ -103,7 +103,7 @@ describe('<rullino-editor>', () => {
     const el = await make();
     el.document = { version: 2, steps: [{ filter: 'exposure', params: {} }, { filter: 'invert', params: {} }] };
     await el.whenRendered();
-    const checks = el.shadowRoot!.querySelectorAll<HTMLInputElement>('li[part~="step"] header input[type=checkbox]');
+    const checks = el.shadowRoot!.querySelectorAll<HTMLInputElement>('li[part~="step"] .step-header input[type=checkbox]');
     checks[0]!.checked = false;
     checks[0]!.dispatchEvent(new Event('change', { bubbles: true }));
     const down = el.shadowRoot!.querySelectorAll<HTMLButtonElement>('button[part~="move"]');
