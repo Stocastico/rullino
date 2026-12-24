@@ -48,11 +48,5 @@
   "files": [
     "dist",
     "LICENSE"
-  ],
-  "peerDependencies": {
-    "konva": ">=9"
-  },
-  "devDependencies": {
-    "konva": "10.11.0"
-  }
+  ]
 }

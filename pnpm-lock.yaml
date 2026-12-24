@@ -191,10 +191,6 @@ importers:
       '@rullino/web':
         specifier: workspace:*
         version: link:../web
-    devDependencies:
-      konva:
-        specifier: 10.11.0
-        version: 10.11.0
 
   packages/filters:
     dependencies:

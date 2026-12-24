@@ -79,3 +79,19 @@ describe('the editor model', () => {
     expect(() => addStep(emptyModel(), 'nope')).toThrow(/unknown filter/);
   });
 });
+
+describe('what the inspector has no widget for', () => {
+  const chain = (doc: unknown) => (doc as { nodes: { steps: unknown[] }[] }).nodes[0]!.steps;
+
+  it('survives a round trip: curves, colours, kernels, looks and masks of every kind', () => {
+    const steps = [
+      { filter: 'curves', params: { red: [[0, 0.1], [1, 0.9]] } },
+      { filter: 'gradientMap', params: { shadows: [0.1, 0.2, 0.3] } },
+      { filter: 'convolve', params: { kernel: Array.from({ length: 25 }, (_, i) => (i === 12 ? 3 : i === 7 ? -2 : 0)) } },
+      { filter: 'applyLut', params: { look: { ref: 'look:noir' } } },
+      { filter: 'exposure', params: { ev: 1 }, mask: { kind: 'linear', from: [0, 0], to: [0, 1], opacity: 0.5 } },
+      { filter: 'exposure', params: { ev: 1 }, mask: { kind: 'raster', width: 2, height: 1, data: 'AP8=', invert: true } },
+    ];
+    expect(chain(toDocument(fromDocument({ version: 2, steps })))).toEqual(steps);
+  });
+});

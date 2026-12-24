@@ -27,6 +27,8 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ### Fixed
 
+- **editor**: opening a document and saving it back lost what the inspector had no widget for: curves, colours, kernels, looks (LUTs) and every mask. The whole document now survives. `ModelStep.params` is typed `Record<string, unknown>` for it.
+- **editor**: `konva` is no longer a peer dependency (the package never used it).
 - **CLI**: `rullino render` could overwrite an original when input and output folder are the same and the two names differ only in case (`IMG.JPG` rendered to `IMG.jpg` on macOS or Windows), or when the output is a link to the input. It now compares files, not names, and refuses.
 - **CLI**: Ctrl+C during `rullino render` stops after the current photo and says how many are left (exit 1); the first one was ignored.
 

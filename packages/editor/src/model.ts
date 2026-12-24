@@ -1,7 +1,8 @@
 // The editor's state, free of the DOM so it can be tested in Node: an ordered list of steps (filter
-// id + the params that differ from the defaults) plus the parts of a document the editor does not
-// edit (geometry, output), which it carries through unchanged. Every function returns a new model.
-import { parseChain, serializeChain, type EditDocument, type Geometry, type OutputSettings, type Param, type Step } from '@rullino/core';
+// id + the params that differ from the defaults, and its mask) plus the parts of a document the editor
+// does not edit (output), which it carries through unchanged: opening a document and saving it back
+// must never lose anything, whether or not the inspector has a widget for it. Every function returns a new model.
+import { parseChain, resolveParams, serializeChain, type EditDocument, type Geometry, type Mask, type OutputSettings, type Param, type Step } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { lookLutRef, resolveLookLut } from '@rullino/presets';
 
@@ -9,8 +10,11 @@ export interface ModelStep {
   /** Stable within a model: what the UI addresses a step by. */
   readonly uid: number;
   readonly filter: string;
-  readonly params: Readonly<Record<string, number | boolean | string>>;
+  /** Only the params that differ from their defaults, of any type (a look's LUT is the `Lut` itself). */
+  readonly params: Readonly<Record<string, unknown>>;
   readonly enabled: boolean;
+  /** Where the step acts; the whole picture without one. */
+  readonly mask?: Mask;
 }
 
 export interface EditorModel {
@@ -46,6 +50,9 @@ export function controlsFor(id: string): Control[] {
   }
   return out;
 }
+
+/** LUTs and images are compared by identity (as the pipeline caches them), everything else by value. */
+const isDefault = (p: Param, v: unknown) => v === p.default || (p.type !== 'lut' && p.type !== 'image' && JSON.stringify(v) === JSON.stringify(p.default));
 
 export const emptyModel = (): EditorModel => ({ steps: [], next: 1 });
 
@@ -86,7 +93,7 @@ export const removeStep = (m: EditorModel, uid: number): EditorModel => ({ ...m,
 
 /** The model as chain steps (what a renderer or `serializeChain` takes). */
 export function toSteps(m: EditorModel): Step[] {
-  return m.steps.map((s) => ({ filter: filterOf(s.filter), params: s.params, ...(s.enabled ? {} : { enabled: false }) }));
+  return m.steps.map((s) => ({ filter: filterOf(s.filter), params: s.params, ...(s.enabled ? {} : { enabled: false }), ...(s.mask ? { mask: s.mask } : {}) }));
 }
 
 /** The model as an edit document (version 3, one chain), with the geometry and output it was read with. */
@@ -97,16 +104,15 @@ export function toDocument(m: EditorModel): EditDocument {
 /** Reads a document the editor can show: one chain on one input, any version. A graph is refused by name. */
 export function fromDocument(doc: unknown): EditorModel {
   const { steps, geometry, output } = parseChain(doc, { filters, resolveLut: resolveLookLut });
-  let model = emptyModel();
-  for (const s of steps) {
-    model = addStep(model, s.filter.id);
-    const uid = model.next - 1;
-    for (const [k, v] of Object.entries(s.params ?? {})) {
-      if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') {
-        if (controlsFor(s.filter.id).some((c) => c.key === k)) model = setParam(model, uid, k, v);
-      }
-    }
-    if (s.enabled === false) model = setEnabled(model, uid, false);
-  }
-  return { ...model, ...(geometry ? { geometry } : {}), ...(output ? { output } : {}) };
+  return {
+    steps: steps.map((s, i) => {
+      const schema = s.filter.params as Record<string, Param>;
+      const values = resolveParams(schema, (s.params ?? {}) as never) as Record<string, unknown>;
+      const params = Object.fromEntries(Object.entries(values).filter(([k, v]) => !isDefault(schema[k]!, v)));
+      return { uid: i + 1, filter: s.filter.id, params, enabled: s.enabled !== false, ...(s.mask ? { mask: s.mask } : {}) };
+    }),
+    next: steps.length + 1,
+    ...(geometry ? { geometry } : {}),
+    ...(output ? { output } : {}),
+  };
 }
