@@ -170,6 +170,53 @@ describe('createThreadedExecutor', () => {
     await expect(run(e, edit, src)).rejects.toThrow(/destroyed/);
   });
 
+  // WebKit's page crashes when a worker creates several workers at once from a script the server revalidates (docs/dev/traps.md).
+  it('starts the workers one at a time: each is ready before the next is created', async () => {
+    const Native = globalThis.Worker;
+    let starting = 0;
+    let most = 0;
+    let created = 0;
+    globalThis.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        created++;
+        most = Math.max(most, ++starting);
+        this.addEventListener('message', () => starting--, { once: true }); // its first message is 'ready'
+      }
+    };
+    try {
+      same((await run(make(3, FORCE), edit, src)).image, whole(edit, src));
+    } finally {
+      globalThis.Worker = Native;
+    }
+    expect(created).toBe(3);
+    expect(most).toBe(1);
+  });
+
+  it('destroy() between two starts creates no more workers and ends the first', async () => {
+    const Native = globalThis.Worker;
+    let created = 0;
+    let ended = 0;
+    const e = make(3, FORCE);
+    globalThis.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        created++;
+        this.addEventListener('message', () => e.destroy(), { once: true });
+      }
+      override terminate() {
+        ended++;
+        super.terminate();
+      }
+    };
+    try {
+      await expect(run(e, edit, src)).rejects.toThrow(/destroyed/);
+    } finally {
+      globalThis.Worker = Native;
+    }
+    expect([created, ended]).toEqual([1, 1]);
+  });
+
   it('destroy() while the pool is starting stops the workers', async () => {
     const e = make(2, FORCE);
     const starting = run(e, edit, src);

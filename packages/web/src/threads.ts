@@ -80,24 +80,26 @@ export function createThreadedExecutor(threads: number, pool: PoolOptions = {}):
       };
     });
 
-  const start = async (): Promise<Worker[]> => {
-    if (workers) return workers;
-    starting ??= Promise.all(Array.from({ length: threads }, spawn)).then(
-      (w) => {
-        if (destroyed) {
-          for (const worker of w) worker.terminate();
-          throw new Error('the renderer was destroyed');
-        }
-        workers = w;
-        return w;
-      },
-      (e: Error) => {
-        starting = undefined;
-        throw e;
-      },
-    );
-    return starting;
+  /**
+   * Starts the pool, one worker after the other: WebKit's page crashes now and then when a worker
+   * creates several workers at once from a script the server revalidates (304, see docs/dev/traps.md).
+   */
+  const spawnAll = async (): Promise<Worker[]> => {
+    const started: Worker[] = [];
+    try {
+      while (started.length < threads) {
+        started.push(await spawn());
+        if (destroyed) throw new Error('the renderer was destroyed');
+      }
+    } catch (e) {
+      starting = undefined;
+      for (const worker of started) worker.terminate();
+      throw e;
+    }
+    return (workers = started);
   };
+
+  const start = async (): Promise<Worker[]> => workers ?? (starting ??= spawnAll());
 
   // Buffers for the copied bands, kept for the next band, segment and render: copying every band into a new
   // buffer and getting a new one back was ~400 MB of garbage per segment at 12 MP, and the garbage collector
