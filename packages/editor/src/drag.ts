@@ -42,3 +42,20 @@ export function makeDraggable(node: Element, frame: Element, start: (u: number, 
     node.addEventListener('pointercancel', stop);
   });
 }
+
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** Makes a handle reachable and movable from the keyboard: arrow keys move it by 0.01 of the frame, with Shift by 0.1. */
+export function makeNudgeable(node: Element, label: string, move: (du: number, dv: number) => void): void {
+  node.setAttribute('tabindex', '0');
+  node.setAttribute('role', 'button');
+  node.setAttribute('aria-label', label);
+  node.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
+    const d = ARROWS[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 0.1 : 0.01;
+    move(d[0] * step, d[1] * step);
+  });
+}

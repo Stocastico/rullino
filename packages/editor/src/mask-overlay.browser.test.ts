@@ -140,3 +140,21 @@ describe('mask overlay', () => {
     });
   });
 });
+
+describe('mask overlay from the keyboard', () => {
+  it('arrow keys move a focused handle, which has a name', () => {
+    const svg = svgBox(200, 100);
+    const changes: Mask[] = [];
+    const overlay = createMaskOverlay(svg, (m) => changes.push(m), () => {}, { tool: () => 'paint', brush: () => ({ radius: 0.1, hardness: 1 }), wand() {}, object() {}, fit: (m) => m, label: (n) => `Maschera ${n}` });
+    overlay.show(LINEAR, 400, 200);
+    const from = svg.querySelector<SVGElement>('[data-handle=from]')!;
+    expect([from.getAttribute('tabindex'), from.getAttribute('aria-label')]).toEqual(['0', 'Maschera from']);
+    const press = (n: Element, key: string, shiftKey = false) => n.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+    press(from, 'ArrowRight');
+    press(from, 'ArrowUp', true);
+    expect(round((changes.at(-1) as LinearMask).from)).toEqual([0.51, 0.15]);
+    overlay.show(RADIAL, 400, 200);
+    press(svg.querySelector('[data-handle=rx]')!, 'ArrowRight', true);
+    expect((changes.at(-1) as RadialMask).radius[0]).toBeCloseTo(0.4, 6);
+  });
+});

@@ -144,7 +144,7 @@ export function renderControls<S extends ParamSchema>(
         if (key !== curveKeys[0]) continue; // rendered with the first curve param's group
         let active = key;
         const host = el('div', { className: 'curve-host' });
-        const editor = renderCurveEditor(host, values[key] as [number, number][], label, (points) => {
+        const editor = renderCurveEditor(host, values[key] as [number, number][], `${label} curve`, (points) => {
           values[active] = points;
           emit();
         });
