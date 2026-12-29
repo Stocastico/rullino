@@ -1,25 +1,14 @@
-import { defineFilter } from '@rullino/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { SELECTION, type ChainState } from './chain-ui';
-import { createFilmStrip, type FilmStripHandlers } from './film-strip';
+import { createFilmStrip, type FilmStripHandlers, type StripState } from './film-strip';
 
-const mk = (id: string) =>
-  defineFilter({
-    id,
-    label: id.toUpperCase(),
-    category: 'adjust',
-    kind: 'pointwise',
-    alpha: 'premultiplied',
-    params: {},
-    wgsl: 'fn apply(c: vec4f, p: Params) -> vec4f { return c; }',
-    pixel: (c) => c,
-    tolerance: { abs: 0, rel: 0 },
-  });
-const filters = [mk('alpha'), mk('beta'), mk('gamma')];
-const step = (uid: string, filterId: string, enabled = true) => ({ uid, filterId, params: {}, enabled });
-const state = (selected?: string, extra: Partial<ChainState> = {}): ChainState => ({ steps: [step('a', 'alpha'), step('b', 'beta', false), step('c', 'gamma')], selected, ...extra });
+const state = (selected?: string, extra: Partial<StripState> = {}): StripState => ({
+  steps: [{ uid: 'a', label: 'ALPHA', enabled: true }, { uid: 'b', label: 'BETA', enabled: false }, { uid: 'c', label: 'GAMMA', enabled: true }],
+  selected,
+  area: { selected: false, set: false },
+  ...extra,
+});
 
-function setup(initial: ChainState = state('b')) {
+function setup(initial: StripState = state('b')) {
   const root = document.createElement('div');
   document.body.append(root);
   const calls: unknown[][] = [];
@@ -29,9 +18,10 @@ function setup(initial: ChainState = state('b')) {
     remove: (uid) => calls.push(['remove', uid]),
     move: (from, to) => calls.push(['move', from, to]),
     add: () => calls.push(['add']),
+    selectArea: () => calls.push(['area']),
     solo: (uid) => calls.push(['solo', uid]),
   };
-  const strip = createFilmStrip(root, filters, handlers);
+  const strip = createFilmStrip(root, handlers);
   strip.set(initial);
   const frames = () => [...root.querySelectorAll<HTMLElement>('li[data-step]')];
   return { root, strip, calls, frames };
@@ -53,7 +43,7 @@ describe('film strip', () => {
     expect(frames().map((f) => f.classList.contains('selected'))).toEqual([false, true, false]);
     expect(frames().map((f) => f.classList.contains('disabled'))).toEqual([false, true, false]);
     expect(frames()[1]!.querySelector<HTMLInputElement>('[data-action=toggle]')!.checked).toBe(false);
-    strip.set(state(SELECTION, { selection: { kind: 'linear', from: [0, 0], to: [1, 1] } as never }));
+    strip.set(state(undefined, { area: { selected: true, set: true } }));
     expect(root.querySelector('[data-selection]')!.classList.contains('selected')).toBe(true);
     expect(root.querySelector('[data-selection]')!.textContent).toContain('set');
   });
@@ -67,7 +57,7 @@ describe('film strip', () => {
     frames()[1]!.querySelector<HTMLElement>('[data-action=remove]')!.click();
     root.querySelector<HTMLElement>('[data-action=add]')!.click();
     root.querySelector<HTMLElement>('[data-selection] [data-action=select]')!.click();
-    expect(calls).toEqual([['select', 'c'], ['toggle', 'a', false], ['remove', 'b'], ['add'], ['select', SELECTION]]);
+    expect(calls).toEqual([['select', 'c'], ['toggle', 'a', false], ['remove', 'b'], ['add'], ['area']]);
   });
 
   it('solo: a frame asks to show the photo up to it, and asks to show everything again when pressed twice', () => {
@@ -129,6 +119,12 @@ describe('film strip', () => {
     expect(frames()[1]!.querySelector('canvas')!.dataset.ready).toBeUndefined();
     strip.set(state('a'));
     expect(px(frames()[0]!)).toBe(200);
+  });
+
+  it('without an area or a way to add, it is only the original and the steps', () => {
+    const root = document.createElement('div');
+    createFilmStrip(root, { select() {}, toggle() {}, remove() {}, move() {}, solo() {} }).set(state());
+    expect([...root.children].map((c) => c.className)).toEqual(['frame frame-original', 'strip-list', 'strip-empty']);
   });
 
   it('tells how to start when there are no steps', () => {

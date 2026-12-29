@@ -79,6 +79,10 @@ export interface EditorStrings {
   wandContiguous: string;
   maskRefine: string;
   selecting: string;
+  filmStrip: string;
+  original: string;
+  toHere: string;
+  editStep: string;
   lutFile: string;
   lutFailed: string;
   /** The groups of the effects menu, by category id. */
@@ -158,6 +162,10 @@ export const DEFAULT_STRINGS: EditorStrings = {
   wandContiguous: 'Connected area only',
   maskRefine: 'Refine edges',
   selecting: 'Selecting…',
+  filmStrip: 'Film strip',
+  original: 'Original',
+  toHere: 'Up to here',
+  editStep: 'Edit',
   lutFile: 'Load a LUT file (.cube, .3dl, HaldCLUT)',
   lutFailed: 'Could not read',
   categories: { adjust: 'Adjust', look: 'Look', classic: 'Classic', stylize: 'Stylize' },

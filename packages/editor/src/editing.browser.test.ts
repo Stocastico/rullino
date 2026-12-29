@@ -514,6 +514,72 @@ describe('masks', () => {
   });
 });
 
+describe('the film strip', () => {
+  const frames = (e: Awaited<ReturnType<typeof make>>) => [...e.el.shadowRoot!.querySelectorAll<HTMLElement>('[part=strip] li[data-step]')];
+  const shade = (frame: Element) => frame.querySelector('canvas')!.getContext('2d')!.getImageData(5, 5, 1, 1).data[0];
+  const steps = [{ filter: 'invert', params: {} }, { filter: 'invert', params: {} }, { filter: 'exposure', params: { ev: 5 } }];
+
+  it('is there with the film-strip attribute only, and shows the picture after each step', async () => {
+    const e = await make(steps);
+    expect(e.el.shadowRoot!.querySelector('[part=strip]')).toBeNull();
+    e.el.setAttribute('film-strip', '');
+    await e.el.whenRendered();
+    const original = shade(e.$('[data-original]'))!;
+    expect(original).toBe(40);
+    expect(frames(e).map(shade)).toEqual([215, 40, 215]);
+    e.input('[name=ev]', '0');
+    await e.el.whenRendered();
+    expect(shade(frames(e)[2]!)).toBe(40);
+    e.el.removeAttribute('film-strip');
+    expect(e.el.shadowRoot!.querySelector('[part=strip]')).toBeNull();
+  });
+
+  it('while a slider is dragged the frames wait: they follow at the release', async () => {
+    const e = await make(steps);
+    e.el.setAttribute('film-strip', '');
+    await e.el.whenRendered();
+    const slider = e.$('[name=ev]');
+    const g = press(slider, 0, 0);
+    e.input('[name=ev]', '0', ['input']);
+    await e.el.whenRendered();
+    expect([e.pixel(0.1, 0.5), shade(frames(e)[2]!)]).toEqual([40, 215]);
+    g.up();
+    await e.el.whenRendered();
+    expect(shade(frames(e)[2]!)).toBe(40);
+  });
+
+  it('shows the picture up to a step without touching the edit, removes, switches off and reorders', async () => {
+    const e = await make(steps);
+    e.el.setAttribute('film-strip', '');
+    await e.el.whenRendered();
+    const tool = (i: number, action: string) => frames(e)[i]!.querySelector<HTMLElement>(`[data-action=${action}]`)!;
+    tool(1, 'solo').click();
+    await e.el.whenRendered();
+    expect([e.pixel(0.1, 0.5), e.node().steps.length, e.changes.length]).toEqual([40, 3, 0]);
+    tool(1, 'remove').click(); // the step shown up to is gone: everything shows again
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBeGreaterThan(250);
+    tool(1, 'select').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+    expect(e.node().steps.map((s) => s.filter)).toEqual(['exposure', 'invert']);
+    tool(0, 'toggle').click();
+    expect(e.node().steps[0]).toMatchObject({ filter: 'exposure', enabled: false });
+    tool(1, 'select').click();
+    expect(e.el.shadowRoot!.activeElement!.id).toBe('s1-enabled');
+    expect(frames(e)[1]!.classList.contains('selected')).toBe(true);
+  });
+
+  it('speaks the language of the page, and keeps the focus on the button used', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.el.setAttribute('film-strip', '');
+    e.el.strings = { original: 'Originale', toHere: 'Fin qui', filters: { invert: { label: 'Inverti' } } };
+    expect(e.$('[data-original]').textContent).toBe('Originale');
+    expect(e.$('[data-action=solo]').getAttribute('aria-label')).toBe('Fin qui: Inverti');
+    e.$('[data-action=toggle]').focus();
+    e.$('[data-action=toggle]').click();
+    expect((e.el.shadowRoot!.activeElement as HTMLElement).dataset.action).toBe('toggle');
+  });
+});
+
 describe('the element on the page', () => {
   it('keeps the focus on the control used when the panels are drawn again, or moves it to the menu if that is gone', async () => {
     const e = await make([{ filter: 'exposure', params: {} }, { filter: 'invert', params: {} }]);
@@ -555,6 +621,7 @@ describe('accessibility (axe)', () => {
           { filter: 'applyLut', params: {} },
           { filter: 'adaptiveThreshold', params: {} },
         ]);
+        e.el.setAttribute('film-strip', '');
         e.click('#m1-edit');
         for (const d of e.el.shadowRoot!.querySelectorAll('details')) d.open = true;
         await e.el.whenRendered();

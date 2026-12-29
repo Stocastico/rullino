@@ -145,14 +145,16 @@ export function setGeometry(m: EditorModel, geometry: Geometry): EditorModel {
 
 export const setEnabled = (m: EditorModel, uid: number, enabled: boolean) => update(m, uid, (s) => ({ ...s, enabled }));
 
-export function moveStep(m: EditorModel, uid: number, by: -1 | 1): EditorModel {
-  const i = m.steps.findIndex((s) => s.uid === uid);
-  const j = i + by;
-  if (i < 0 || j < 0 || j >= m.steps.length) return m;
+/** Moves a step so that it ends up at index `to`; anywhere outside the list changes nothing. */
+export function placeStep(m: EditorModel, uid: number, to: number): EditorModel {
+  const from = m.steps.findIndex((s) => s.uid === uid);
+  if (from < 0 || to < 0 || to >= m.steps.length || to === from) return m;
   const steps = [...m.steps];
-  [steps[i], steps[j]] = [steps[j]!, steps[i]!];
+  steps.splice(to, 0, ...steps.splice(from, 1));
   return { ...m, steps };
 }
+
+export const moveStep = (m: EditorModel, uid: number, by: -1 | 1): EditorModel => placeStep(m, uid, m.steps.findIndex((s) => s.uid === uid) + by);
 
 export const removeStep = (m: EditorModel, uid: number): EditorModel => ({ ...m, steps: m.steps.filter((s) => s.uid !== uid) });
 

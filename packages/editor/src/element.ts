@@ -12,10 +12,11 @@ import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
 import { el } from './dom';
+import { createFilmStrip, type FilmStrip } from './film-strip';
 import { History } from './history';
 import { section, stepControls, type InspectorHost } from './inspector';
 import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
-import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, resolveLut, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type LutLibrary, type ModelStep } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, placeStep, removeStep, resolveLut, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type LutLibrary, type ModelStep } from './model';
 import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
 import { DEFAULT_STRINGS, type EditorStrings } from './strings';
 import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './perspective-overlay';
@@ -24,6 +25,8 @@ import { refineEdges, wandMask } from './mask-tools';
 import { STYLE } from './style';
 
 const PREVIEW_SIDE = 960;
+/** The longer side of the film strip's frames. */
+const FRAME_SIDE = 160;
 
 async function toImageData(input: ImageData | ImageBitmap | Blob): Promise<ImageData> {
   if (input instanceof ImageData) return input;
@@ -59,6 +62,8 @@ const overlaySvg = (name: string) => {
 export function defineRullinoEditor(tag = 'rullino-editor'): void {
   if (customElements.get(tag)) return;
   customElements.define(tag, class RullinoEditorElement extends HTMLElement implements RullinoEditor {
+    static observedAttributes = ['film-strip'];
+
     #root = this.attachShadow({ mode: 'open' });
     /** What is on screen; `#history` gets it when the gesture that is changing it ends. */
     #model: EditorModel = emptyModel();
@@ -87,6 +92,14 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #selectObject: ObjectSelection | undefined;
     /** The object being selected: each click refines it, from the mask as it was before (`base`), until the mask changes otherwise. */
     #object: { base: RasterMaskData; result: Mask; points: ObjectPoint[] } | undefined;
+    /** The film strip, while the attribute asks for it. */
+    #strip: { readonly root: HTMLElement; readonly view: FilmStrip } | undefined;
+    /** The strip's frames lag behind the edit (they wait for the end of a drag). */
+    #framesDirty = false;
+    /** The step the strip marks. */
+    #selected: number | undefined;
+    /** View only: the picture is shown up to this step. */
+    #upTo: number | undefined;
     #open = new Set<string>();
     #curveTab = new Map<number, string>();
 
@@ -136,6 +149,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (src && !this.#source) void this.#load(fetch(src).then((r) => r.blob()));
     }
 
+    attributeChangedCallback() {
+      this.#makeStrip();
+      if (this.#root.childElementCount > 0) this.#build();
+    }
+
     /** Gives the GPU back once the element has left the page (not when it only moves within it). */
     disconnectedCallback() {
       void this.whenRendered().then(() => {
@@ -150,6 +168,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
     set strings(s: Partial<EditorStrings>) {
       this.#strings = { ...DEFAULT_STRINGS, ...s };
+      this.#makeStrip();
       this.#build();
     }
 
@@ -160,7 +179,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#model = fromDocument(doc, this.#luts); // throws on a bad document: the current edit stays
       this.#edition++;
       this.#history = new History(this.#model); // the page's doing, not the user's: nothing to undo
-      this.#onPicture = undefined;
+      this.#onPicture = this.#upTo = this.#selected = undefined;
       this.#untold = false;
       this.#build();
       this.#schedule();
@@ -188,6 +207,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
 
     addStep(filter: string) {
+      this.#selected = this.#model.next;
       this.#edit(addStep(this.#model, filter));
     }
 
@@ -290,6 +310,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.removeEventListener(type, end);
         this.#gesture = false;
         this.#commit();
+        this.#drawFrames();
       };
       for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.addEventListener(type, end);
     }
@@ -315,9 +336,10 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     // ---- The picture.
 
-    /** What the preview shows: the edit, the original while comparing, the uncropped frame while cropping, the picture only turned while its corners are placed. */
+    /** What the preview shows: the edit (up to a step, if the strip says so), the original while comparing, the uncropped frame while cropping, the picture only turned while its corners are placed. */
     #shown() {
-      let m = this.#comparing ? { ...this.#model, steps: [] } : this.#model;
+      const last = this.#model.steps.findIndex((s) => s.uid === this.#upTo);
+      let m = this.#comparing ? { ...this.#model, steps: [] } : last < 0 ? this.#model : { ...this.#model, steps: this.#model.steps.slice(0, last + 1) };
       if (this.#onPicture?.kind === 'crop' && !this.#comparing) m = setGeometry(m, { ...this.#geometry, crop: IDENTITY_GEOMETRY.crop });
       if (this.#onPicture?.kind === 'perspective' && !this.#comparing) {
         const { perspective: _, ...rest } = this.#geometry;
@@ -328,11 +350,25 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     /** Renders the latest state; edits that arrive during a render coalesce into one more. */
     #schedule() {
-      this.#dirty = true;
+      this.#dirty = this.#framesDirty = true;
+      this.#run();
+    }
+
+    /** Draws the strip's frames if they lag behind. */
+    #drawFrames() {
+      if (this.#strip && this.#framesDirty) this.#run();
+    }
+
+    #run() {
       if (this.#running) return;
       this.#running = true;
       const run = async () => {
-        while (this.#dirty) {
+        for (;;) {
+          if (!this.#dirty) {
+            if (!this.#strip || !this.#framesDirty || this.#gesture || !this.#source) break;
+            await this.#renderFrames().catch((e) => this.#fail(e));
+            continue;
+          }
           this.#dirty = false;
           const preview = this.#preview;
           if (!preview) continue;
@@ -352,6 +388,63 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         this.#running = false;
       };
       this.#track(run());
+    }
+
+    /** The picture after each step, small; given up as soon as there is a newer edit to show. */
+    async #renderFrames() {
+      this.#framesDirty = false;
+      const model = this.#model;
+      const { width, height } = this.#geometry.crop;
+      // Shrunk before it is cropped, so a tight crop starts from a larger picture.
+      const small = shrink(this.#source!, Math.min(PREVIEW_SIDE, Math.ceil(FRAME_SIDE / Math.max(width, height))));
+      const r = await (this.#renderer ??= this.#createRenderer());
+      const frames: ImageData[] = [];
+      for (let n = 0; n <= model.steps.length; n++) {
+        if (this.#dirty) return;
+        frames.push(await r.pixels(small.image, toDocument({ ...model, steps: model.steps.slice(0, n) }, this.#luts), { scale: small.scale }));
+      }
+      this.#strip?.view.setThumbnails(frames[0], new Map(model.steps.map((s, i) => [String(s.uid), frames[i + 1]!])));
+    }
+
+    #makeStrip() {
+      this.#strip = undefined;
+      if (!this.hasAttribute('film-strip')) return;
+      const t = this.#strings;
+      const named = (text: string) => (label: string) => `${text}: ${label}`;
+      const root = el('div', { part: 'strip', attrs: { role: 'group', 'aria-label': t.filmStrip } });
+      const view = createFilmStrip(
+        root,
+        {
+          select: (uid) => {
+            this.#selected = Number(uid);
+            this.#showStrip();
+            const controls = this.#root.getElementById(`s${uid}-enabled`);
+            controls?.scrollIntoView({ block: 'nearest' });
+            controls?.focus({ preventScroll: true });
+          },
+          toggle: (uid, enabled) => this.#edit(setEnabled(this.#model, Number(uid), enabled)),
+          remove: (uid) => this.#edit(removeStep(this.#model, Number(uid))),
+          move: (from, to) => this.#edit(placeStep(this.#model, this.#model.steps[from]!.uid, to)),
+          solo: (uid) => {
+            this.#upTo = uid === undefined ? undefined : Number(uid);
+            this.#showStrip();
+            this.#schedule();
+          },
+        },
+        { original: t.original, steps: t.filmStrip, empty: t.noEffects, toHere: t.toHere, showUpTo: named(t.toHere), enable: named(t.enabled), edit: named(t.editStep), remove: named(t.remove) },
+      );
+      this.#strip = { root, view };
+      this.#framesDirty = true;
+      this.#drawFrames();
+    }
+
+    #showStrip() {
+      const { filters: texts } = this.#strings;
+      this.#strip?.view.set({
+        steps: this.#model.steps.map((s) => ({ uid: String(s.uid), label: texts[s.filter]?.label ?? filters.find((f) => f.id === s.filter)!.label, enabled: s.enabled })),
+        selected: String(this.#selected),
+      });
+      this.#strip?.view.setSolo(this.#upTo === undefined ? undefined : String(this.#upTo));
     }
 
     #maskOnPicture(): Mask | undefined {
@@ -597,7 +690,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         el(
           'div',
           { part: 'root' },
-          el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg),
+          el('div', { className: 'picture' }, el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg), ...(this.#strip ? [this.#strip.root] : [])),
           el(
             'div',
             { part: 'inspector' },
@@ -611,6 +704,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         ),
       );
       this.#refresh();
+      this.#showStrip();
       this.#showOverlays();
       if (focused) {
         const again = this.#root.getElementById(focused);
