@@ -44,7 +44,7 @@ export const SLIMSAM_77 = {
   },
 } as const satisfies { id: string; licence: string; source: string; variants: Record<string, ModelFiles> };
 
-const MIGAN_REVISION = '406830d0fa60666da0071c342ad2fbc8f30c5c64';
+const MIGAN_REVISION = '1538c135034b8cfe7a8472f34d09c8a5a45b17a7';
 
 /**
  * MI-GAN (Picsart AI Research, ICCV 2023; code and weights MIT): object removal. The "pipeline"
