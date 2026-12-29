@@ -28,6 +28,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ### Fixed
 
+- **web**: Safari's engine (WebKit) could crash the page when a large image started the band workers, if the server answered their script with `304 Not Modified`. They now start one after the other; the first render of 2 MP or more on the CPU pays some tens of milliseconds for it.
 - **editor**: opening a document and saving it back lost what the inspector had no widget for: curves, colours, kernels, looks (LUTs) and every mask. The whole document now survives. `ModelStep.params` is typed `Record<string, unknown>` for it.
 - **editor**: in dark mode the buttons and menus were light on light; the element gives its GPU device back when it leaves the page; a failed export shows in the status line; `patch`, which needs an image a document cannot carry, is no longer offered, and `inpaint` starts with the mask it needs instead of failing.
 - **editor**: `konva` is no longer a peer dependency (the package never used it).
