@@ -201,6 +201,46 @@ describe('crop and rotate', () => {
     expect(e.node().geometry).toBeUndefined();
   });
 
+  it('perspective: four corners on the uncropped picture fill the frame, one drag is one undo, and Reset removes it', async () => {
+    const e = await make([]);
+    e.input('#g-aspect', '1:1', ['change']);
+    e.click('#g-perspective');
+    await e.el.whenRendered();
+    expect([e.canvas.width, e.canvas.height]).toEqual([60, 40]); // no crop meanwhile
+    const svg = e.$<SVGSVGElement>('.crop-overlay');
+    const drag = (handle: string, from: [number, number], to: [number, number]) => {
+      const g = press(e.$(`[data-handle=${handle}]`), ...at(svg, ...from));
+      g.move(...at(svg, ...to));
+      g.up();
+    };
+    // The right half becomes the whole picture: all light.
+    drag('p0', [0, 0], [0.55, 0]);
+    drag('p3', [0, 1], [0.55, 1]);
+    const quad = (e.node().geometry as unknown as { perspective: number[][] }).perspective;
+    expect(quad.map((p) => p.map((v) => Math.round(v * 100) / 100))).toEqual([[0.55, 0], [1, 0], [1, 1], [0.55, 1]]);
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBe(40); // the picture as it is, while the corners are placed
+    e.click('#g-perspective');
+    await e.el.whenRendered();
+    expect(e.el.shadowRoot!.querySelector('[data-handle]')).toBeNull();
+    expect(e.pixel(0.1, 0.5)).toBe(160);
+    e.el.undo();
+    expect((e.node().geometry as unknown as { perspective: number[][] }).perspective[3]).toEqual([0, 1]);
+    e.click('#g-reset');
+    expect(e.node().geometry).toBeUndefined();
+  });
+
+  it('crop and perspective take turns on the picture', async () => {
+    const e = await make([]);
+    e.click('#g-perspective');
+    await e.el.whenRendered();
+    e.click('#g-crop');
+    await e.el.whenRendered();
+    const handles = [...e.el.shadowRoot!.querySelectorAll<SVGElement>('circle[data-handle]')].map((h) => h.dataset.handle);
+    expect(handles).toEqual(['tl', 'tr', 'br', 'bl']);
+    expect([e.$('#g-crop'), e.$('#g-perspective')].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+  });
+
   it('proportions fit the crop at once', async () => {
     const e = await make();
     e.input('#g-aspect', '1:1', ['change']);

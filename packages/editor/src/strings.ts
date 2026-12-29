@@ -30,6 +30,11 @@ export interface EditorStrings {
   cropBottomRight: string;
   cropBottomLeft: string;
   cropFrame: string;
+  perspective: string;
+  perspectiveTopLeft: string;
+  perspectiveTopRight: string;
+  perspectiveBottomRight: string;
+  perspectiveBottomLeft: string;
   aspect: string;
   aspectFree: string;
   aspectOriginal: string;
@@ -85,6 +90,11 @@ export const DEFAULT_STRINGS: EditorStrings = {
   cropBottomRight: 'Crop: bottom right corner',
   cropBottomLeft: 'Crop: bottom left corner',
   cropFrame: 'Crop: frame',
+  perspective: 'Perspective on the picture',
+  perspectiveTopLeft: 'Perspective: top left corner',
+  perspectiveTopRight: 'Perspective: top right corner',
+  perspectiveBottomRight: 'Perspective: bottom right corner',
+  perspectiveBottomLeft: 'Perspective: bottom left corner',
   aspect: 'Proportions',
   aspectFree: 'Free',
   aspectOriginal: 'Original',

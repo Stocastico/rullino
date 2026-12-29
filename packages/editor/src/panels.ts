@@ -25,14 +25,15 @@ export interface GeometryHost {
   readonly strings: EditorStrings;
   /** The current geometry, read at each use: the crop also changes on the picture, without a rebuild of the panel. */
   readonly geometry: Geometry;
-  readonly cropping: boolean;
+  /** What of the geometry is being edited on the picture. */
+  readonly editing: 'crop' | 'perspective' | undefined;
   readonly aspect: Aspect;
   /** The picture's size, undefined before there is one. */
   readonly size: readonly [number, number] | undefined;
   readonly edits: Edits<Geometry>;
   /** A change made with a button. */
   set(g: Geometry): void;
-  crop(on: boolean): void;
+  edit(what: 'crop' | 'perspective' | undefined): void;
   chooseAspect(a: Aspect): void;
 }
 
@@ -43,8 +44,11 @@ export function geometryPanel(host: GeometryHost): Node[] {
     b.addEventListener('click', () => host.set(next(host.geometry)));
     return b;
   };
-  const crop = el('button', { id: 'g-crop', type: 'button', textContent: t.crop, disabled: !host.size, attrs: { 'aria-pressed': String(host.cropping) } });
-  crop.addEventListener('click', () => host.crop(!host.cropping));
+  const onPicture = (what: 'crop' | 'perspective') => {
+    const b = el('button', { id: `g-${what}`, type: 'button', textContent: t[what], disabled: !host.size, attrs: { 'aria-pressed': String(host.editing === what) } });
+    b.addEventListener('click', () => host.edit(host.editing === what ? undefined : what));
+    return b;
+  };
   return [
     // Turns and flips act on what is shown: crop, perspective and straighten follow the content.
     el(
@@ -65,7 +69,7 @@ export function geometryPanel(host: GeometryHost): Node[] {
       const ratio = aspectRatio(value as Aspect, size);
       if (ratio !== undefined) host.set({ ...g, crop: fitAspect(g.crop, ...size, ratio) });
     }),
-    el('div', { className: 'buttons control' }, crop),
+    el('div', { className: 'buttons control' }, onPicture('crop'), onPicture('perspective')),
   ];
 }
 

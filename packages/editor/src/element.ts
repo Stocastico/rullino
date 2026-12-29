@@ -5,8 +5,8 @@
 // `change` ({ document }) after each edit, `export` ({ blob }) when the Export button is pressed.
 // Style it with the --rullino-* custom properties and the ::part() names (see the README); replace
 // its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
-// `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts` and `mask-overlay.ts` the
-// handles on the picture; this file ties them to the model, the history and the renderer.
+// `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts`, `perspective-overlay.ts`
+// and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
 import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type Mask } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
@@ -18,6 +18,7 @@ import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
 import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type ModelStep } from './model';
 import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
 import { DEFAULT_STRINGS, type EditorStrings } from './strings';
+import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './perspective-overlay';
 import { STYLE } from './style';
 
 const PREVIEW_SIDE = 960;
@@ -44,7 +45,7 @@ function shrink(image: ImageData, side: number): { image: ImageData; scale: numb
 }
 
 /** What is being edited on the picture. */
-type OnPicture = { readonly kind: 'crop' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
+type OnPicture = { readonly kind: 'crop' | 'perspective' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
 
 const overlaySvg = (name: string) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -90,6 +91,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#cropSvg,
       (crop) => this.#dragged(setGeometry(this.#model, { ...this.#geometry, crop })),
       (h) => this.#strings[({ body: 'cropFrame', tl: 'cropTopLeft', tr: 'cropTopRight', br: 'cropBottomRight', bl: 'cropBottomLeft' } as const)[h]],
+    );
+    #perspective: PerspectiveOverlay = createPerspectiveOverlay(
+      this.#cropSvg, // one of the two at a time
+      (perspective) => this.#dragged(setGeometry(this.#model, { ...this.#geometry, perspective })),
+      (h) => this.#strings[({ tl: 'perspectiveTopLeft', tr: 'perspectiveTopRight', br: 'perspectiveBottomRight', bl: 'perspectiveBottomLeft' } as const)[h]],
     );
     #mask: MaskOverlay = createMaskOverlay(this.#maskSvg, (mask) => this.#onPicture?.kind === 'mask' && this.#dragged(setMask(this.#model, this.#onPicture.uid, mask)), () => {}, {
       tool: () => (this.#brush.erase ? 'erase' : 'paint'),
@@ -272,10 +278,14 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     // ---- The picture.
 
-    /** What the preview shows: the edit, the original while comparing, the uncropped frame while cropping. */
+    /** What the preview shows: the edit, the original while comparing, the uncropped frame while cropping, the picture only turned while its corners are placed. */
     #shown() {
       let m = this.#comparing ? { ...this.#model, steps: [] } : this.#model;
       if (this.#onPicture?.kind === 'crop' && !this.#comparing) m = setGeometry(m, { ...this.#geometry, crop: IDENTITY_GEOMETRY.crop });
+      if (this.#onPicture?.kind === 'perspective' && !this.#comparing) {
+        const { perspective: _, ...rest } = this.#geometry;
+        m = setGeometry(m, { ...rest, straighten: 0, crop: IDENTITY_GEOMETRY.crop });
+      }
       return toDocument(m);
     }
 
@@ -317,7 +327,8 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (size && this.#onPicture?.kind === 'crop') {
         const frame = frameSize(this.#geometry, ...size);
         this.#crop.show(this.#geometry.crop, ...frame, aspectRatio(this.#aspect, frame));
-      } else this.#crop.hide();
+      } else if (size && this.#onPicture?.kind === 'perspective') this.#perspective.show(this.#geometry.perspective ?? UNIT_QUAD, this.#canvas.width, this.#canvas.height);
+      else this.#crop.hide();
       this.#mask.show(size && this.#maskOnPicture(), this.#canvas.width, this.#canvas.height);
     }
 
@@ -360,12 +371,12 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         get geometry() {
           return editor.#geometry;
         },
-        cropping: this.#onPicture?.kind === 'crop',
+        editing: this.#onPicture?.kind === 'mask' ? undefined : this.#onPicture?.kind,
         aspect: this.#aspect,
         size: this.#size,
         edits: { live: (g) => this.#live(setGeometry(this.#model, g)), commit: () => this.#commit() },
         set: (g) => this.#edit(setGeometry(this.#model, g)),
-        crop: (on) => this.#editOnPicture(on ? { kind: 'crop' } : undefined),
+        edit: (kind) => this.#editOnPicture(kind && { kind }),
         chooseAspect: (a) => {
           this.#aspect = a;
           this.#showOverlays();
