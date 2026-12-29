@@ -62,9 +62,12 @@ details details, li > details { margin-top: .4rem; }
 .mask-guide, .mask-edge { fill: none; stroke: rgb(255 255 255 / .85); stroke-width: calc(1.5px * var(--px, 1)); filter: drop-shadow(0 0 1px rgb(0 0 0 / .8)); }
 .mask-guide, .mask-inner { stroke-dasharray: calc(6px * var(--px, 1)) calc(4px * var(--px, 1)); }
 .overlay.painting { pointer-events: all; cursor: none; touch-action: none; }
+.overlay.painting.wand { cursor: crosshair; }
+.shape-preview { fill: rgb(255 255 255 / .2); stroke: var(--_accent); stroke-width: calc(2px * var(--px, 1)); stroke-dasharray: calc(6px * var(--px, 1)); pointer-events: none; }
 .brush-cursor { fill: none; stroke: rgb(255 255 255 / .9); stroke-width: calc(1.5px * var(--px, 1)); filter: drop-shadow(0 0 1px rgb(0 0 0 / .9)); pointer-events: none; }
 .crop-shade { fill: rgb(0 0 0 / .55); fill-rule: evenodd; pointer-events: none; }
 .crop-body { fill: transparent; stroke: rgb(255 255 255 / .9); stroke-width: calc(1.5px * var(--px, 1)); pointer-events: all; cursor: move; touch-action: none; }
 @media (pointer: coarse) { .mask-handle { r: calc(14px * var(--px, 1)); } }
-.empty, [part~="status"] { color: var(--_muted); margin: 0; }
+.empty, .hint, [part~="status"] { color: var(--_muted); margin: 0; }
+.hint { margin-top: .4rem; }
 `;

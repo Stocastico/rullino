@@ -301,9 +301,7 @@ describe('masks', () => {
     await e.el.whenRendered();
     expect(e.pixel(0.75, 0.5)).toBeGreaterThan(180);
     expect(e.pixel(0.75, 0.95)).toBe(160);
-    const erase = e.$<HTMLInputElement>('#m1-erase');
-    erase.checked = true;
-    erase.dispatchEvent(new Event('change'));
+    e.click('#m1-tool-erase');
     stroke();
     await e.el.whenRendered();
     expect(e.pixel(0.75, 0.5)).toBe(160);
@@ -313,6 +311,154 @@ describe('masks', () => {
     e.click('#m1-clear');
     await e.el.whenRendered();
     expect(e.pixel(0.75, 0.5)).toBe(160);
+  });
+
+  const clickAt = (e: Awaited<ReturnType<typeof make>>, u: number, v: number, init: PointerEventInit = {}) => {
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    press(svg, ...at(svg, u, v), init).up();
+  };
+
+  it('shapes: a rectangle, an ellipse and a lasso select what they enclose, Alt takes away', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    await e.el.whenRendered();
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    const drag = (points: [number, number][], init: PointerEventInit = {}) => {
+      const g = press(svg, ...at(svg, ...points[0]!), init);
+      for (const p of points.slice(1)) g.move(...at(svg, ...p));
+      g.up();
+    };
+    const plain = 160;
+    e.click('#m1-tool-rect');
+    expect(e.$('#m1-tool-rect').getAttribute('aria-pressed')).toBe('true');
+    drag([[0.55, 0.1], [0.95, 0.9]]);
+    await e.el.whenRendered();
+    const inverted = e.pixel(0.75, 0.5);
+    expect(inverted).not.toBe(plain);
+    expect(e.pixel(0.75, 0.97)).toBe(plain);
+    e.click('#m1-tool-ellipse');
+    drag([[0.65, 0.3], [0.85, 0.7]], { altKey: true });
+    await e.el.whenRendered();
+    expect([e.pixel(0.75, 0.5), e.pixel(0.57, 0.15)]).toEqual([plain, inverted]);
+    e.click('#m1-clear');
+    e.click('#m1-tool-lasso');
+    drag([[0.55, 0.05], [0.95, 0.05], [0.95, 0.95], [0.55, 0.05]]);
+    await e.el.whenRendered();
+    expect([e.pixel(0.9, 0.3), e.pixel(0.6, 0.9)]).toEqual([inverted, plain]);
+  });
+
+  it('wand: a click selects what looks alike in the original as framed, Alt takes it away, each one undo step', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.click('#g-right'); // 40x60 now, the light half at the bottom
+    e.input('#m1-kind', 'brush', ['change']);
+    e.click('#m1-tool-wand');
+    await e.el.whenRendered();
+    const before = [e.pixel(0.5, 0.75), e.pixel(0.5, 0.25)];
+    expect(before).toEqual([160, 40]);
+    clickAt(e, 0.5, 0.75);
+    await e.el.whenRendered();
+    const after = [e.pixel(0.5, 0.75), e.pixel(0.5, 0.25)];
+    expect([after[0] !== 160, after[1]]).toEqual([true, 40]);
+    clickAt(e, 0.5, 0.25); // adds the other half
+    clickAt(e, 0.5, 0.75, { altKey: true }); // started before the first has finished: from its result
+    await e.el.whenRendered();
+    expect([e.pixel(0.5, 0.75), e.pixel(0.5, 0.25) !== 40]).toEqual([160, true]);
+    e.el.undo();
+    e.el.undo();
+    await e.el.whenRendered();
+    expect([e.pixel(0.5, 0.75), e.pixel(0.5, 0.25)]).toEqual(after);
+  });
+
+  it('wand: the tolerance and "connected only" are kept, and a result for a mask that is gone is dropped', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    e.click('#m1-tool-wand');
+    await e.el.whenRendered();
+    e.input('#m1-tolerance', '1');
+    clickAt(e, 0.25, 0.5); // everything is alike
+    await e.el.whenRendered();
+    expect(e.pixel(0.75, 0.5)).not.toBe(160);
+    e.el.undo();
+    clickAt(e, 0.25, 0.5);
+    e.input('#m1-kind', 'none', ['change']);
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.mask).toBeUndefined();
+  });
+
+  it('object: offered once the page has a way, clicks refine one object, the tool again starts another', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    expect(e.el.shadowRoot!.querySelector('#m1-tool-object')).toBeNull();
+    const asked: { points: readonly unknown[]; empty: boolean; size: number[] }[] = [];
+    e.el.selectObject = async ({ image, base, points }) => {
+      asked.push({ points, empty: base.data.every((v) => v === 0), size: [image.width, image.height, base.width, base.height] });
+      return { ...base, data: base.data.map((v, i) => (i % base.width >= base.width / 2 ? 1 : v)) };
+    };
+    e.click('#m1-tool-object');
+    await e.el.whenRendered();
+    clickAt(e, 0.5, 0.5);
+    clickAt(e, 0.25, 0.5, { altKey: true });
+    await e.el.whenRendered();
+    expect(asked.map((a) => [a.points.length, a.empty, a.size])).toEqual([[1, true, [60, 40, 60, 40]], [2, true, [60, 40, 60, 40]]]);
+    expect(asked[1]!.points[1]).toEqual({ x: expect.closeTo(0.25, 1), y: expect.closeTo(0.5, 1), positive: false });
+    expect(e.pixel(0.75, 0.5)).not.toBe(160);
+    e.click('#m1-new-object');
+    clickAt(e, 0.5, 0.5);
+    await e.el.whenRendered();
+    expect(asked.at(-1)).toMatchObject({ empty: false, points: [{ positive: true }] });
+    e.el.selectObject = async () => { throw new Error('no model'); };
+    clickAt(e, 0.5, 0.5);
+    await e.el.whenRendered();
+    expect(e.$('[part=status]').textContent).toMatch(/no model/);
+  });
+
+  it('a selection that ends after the mask was changed, or after another document was opened, is dropped', async () => {
+    const steps = [{ filter: 'invert', params: {}, mask: { kind: 'raster', width: 60, height: 40, data: btoa('\0'.repeat(2400)) } }];
+    const e = await make(steps);
+    let answer = () => {};
+    e.el.selectObject = ({ base }) => new Promise((done) => (answer = () => done({ ...base, data: base.data.map(() => 1) })));
+    const start = async () => {
+      e.click('#m1-tool-object');
+      answer = () => {};
+      const idle = answer;
+      clickAt(e, 0.5, 0.5);
+      while (answer === idle) await new Promise((r) => setTimeout(r, 5));
+    };
+    await start();
+    e.input('#m1-opacity', '0.5');
+    answer();
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.mask).toMatchObject({ opacity: 0.5, data: steps[0]!.mask.data });
+    await start();
+    const other = { version: 2, steps };
+    e.el.document = other;
+    answer();
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.mask!.data).toBe(steps[0]!.mask.data);
+    // A wand click still waiting for the picture belongs to the document it was made in.
+    e.click('#m1-tool-wand');
+    clickAt(e, 0.25, 0.5);
+    e.el.document = other;
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.mask!.data).toBe(steps[0]!.mask.data);
+  });
+
+  it('refine edges moves the mask to the edges of the picture', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    e.click('#m1-tool-rect');
+    await e.el.whenRendered();
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    const g = press(svg, ...at(svg, 0.52, 0));
+    g.move(...at(svg, 1, 1));
+    g.up();
+    const drawn = e.node().steps[0]!.mask!.data;
+    e.click('#m1-refine');
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.mask).toMatchObject({ kind: 'raster', width: 60, height: 40 });
+    expect(e.node().steps[0]!.mask!.data).not.toBe(drawn);
+    e.el.undo();
+    expect(e.node().steps[0]!.mask!.data).toBe(drawn);
   });
 
   it('a filter that needs a mask offers no "whole picture", and renders as soon as it is added', async () => {

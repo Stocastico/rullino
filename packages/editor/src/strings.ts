@@ -57,6 +57,20 @@ export interface EditorStrings {
   brushSize: string;
   brushHardness: string;
   maskClear: string;
+  toolPaint: string;
+  toolRectangle: string;
+  toolEllipse: string;
+  toolLasso: string;
+  toolWand: string;
+  toolObject: string;
+  shapeHint: string;
+  wandHint: string;
+  objectHint: string;
+  objectNew: string;
+  wandTolerance: string;
+  wandContiguous: string;
+  maskRefine: string;
+  selecting: string;
 }
 
 export const DEFAULT_STRINGS: EditorStrings = {
@@ -117,4 +131,18 @@ export const DEFAULT_STRINGS: EditorStrings = {
   brushSize: 'Brush size',
   brushHardness: 'Brush hardness',
   maskClear: 'Clear',
+  toolPaint: 'Paint',
+  toolRectangle: 'Rectangle',
+  toolEllipse: 'Ellipse',
+  toolLasso: 'Lasso',
+  toolWand: 'Wand',
+  toolObject: 'Object',
+  shapeHint: 'Drag on the picture to select; with Alt, to take away.',
+  wandHint: 'Click a colour to select what looks alike; with Alt, to take it away.',
+  objectHint: 'Click an object to select it; with Alt, to leave a part out.',
+  objectNew: 'New object',
+  wandTolerance: 'Tolerance',
+  wandContiguous: 'Connected area only',
+  maskRefine: 'Refine edges',
+  selecting: 'Selecting…',
 };

@@ -7,7 +7,7 @@
 // its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
 // `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts`, `perspective-overlay.ts`
 // and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
-import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type Mask } from '@rullino/core';
+import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
@@ -19,6 +19,7 @@ import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveS
 import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
 import { DEFAULT_STRINGS, type EditorStrings } from './strings';
 import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './perspective-overlay';
+import { refineEdges, wandMask } from './mask-tools';
 import { STYLE } from './style';
 
 const PREVIEW_SIDE = 960;
@@ -75,7 +76,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #comparing = false;
     #onPicture: OnPicture;
     #aspect: Aspect = 'free';
-    #brush: Brush = { erase: false, radius: 0.05, hardness: 0.5 };
+    #brush: Brush = { tool: 'paint', radius: 0.05, hardness: 0.5, tolerance: 0.1, contiguous: true };
+    /** Selections that need the picture run one after another, each from the mask the previous one left. */
+    #selections: Promise<unknown> = Promise.resolve();
+    /** Changes with the document: a selection started in the previous one is dropped (steps are numbered from 1 again). */
+    #edition = 0;
+    #framed: { source: ImageData; geometry: Geometry | undefined; image: Promise<LinearImage> } | undefined;
+    #selectObject: ObjectSelection | undefined;
+    /** The object being selected: each click refines it, from the mask as it was before (`base`), until the mask changes otherwise. */
+    #object: { base: RasterMaskData; result: Mask; points: ObjectPoint[] } | undefined;
     #open = new Set<string>();
     #curveTab = new Map<number, string>();
 
@@ -98,11 +107,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       (h) => this.#strings[({ tl: 'perspectiveTopLeft', tr: 'perspectiveTopRight', br: 'perspectiveBottomRight', bl: 'perspectiveBottomLeft' } as const)[h]],
     );
     #mask: MaskOverlay = createMaskOverlay(this.#maskSvg, (mask) => this.#onPicture?.kind === 'mask' && this.#dragged(setMask(this.#model, this.#onPicture.uid, mask)), () => {}, {
-      tool: () => (this.#brush.erase ? 'erase' : 'paint'),
-      brush: () => this.#brush,
-      wand() {},
-      object() {},
-      fit: (m) => ({ ...m, raster: resampleRaster(m.raster, ...brushRaster(this.#geometry, ...this.#size!)) }),
+      tool: () => this.#brush.tool,
+      brush: () => ({ radius: this.#brush.radius, hardness: this.#brush.hardness, erase: this.#brush.tool === 'erase' }),
+      wand: (uv, subtract) => this.#select((mask, image) => wandMask(mask, image, uv, this.#brush, subtract)),
+      object: (uv, subtract) => this.#select((mask, image) => this.#objectAt(mask, image, uv, subtract)),
+      fit: (m) => this.#fit(m),
       label: (h) => this.#strings[({ from: 'maskStart', to: 'maskEnd', center: 'maskCenter', rx: 'maskWidth', ry: 'maskHeight' } as const)[h]],
     });
 
@@ -147,6 +156,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
     set document(doc: unknown) {
       this.#model = fromDocument(doc); // throws on a bad document: the current edit stays
+      this.#edition++;
       this.#history = new History(this.#model); // the page's doing, not the user's: nothing to undo
       this.#onPicture = undefined;
       this.#untold = false;
@@ -156,6 +166,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     set image(input: ImageData | ImageBitmap | Blob) {
       void this.#load(Promise.resolve(input));
+    }
+
+    get selectObject(): ObjectSelection | undefined {
+      return this.#selectObject;
+    }
+    set selectObject(f: ObjectSelection | undefined) {
+      this.#selectObject = f;
+      if (!f && this.#brush.tool === 'object') this.#brush.tool = 'paint';
+      this.#build();
     }
 
     async whenRendered(): Promise<void> {
@@ -322,6 +341,68 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       return p?.kind === 'mask' ? this.#model.steps.find((s) => s.uid === p.uid)?.mask : undefined;
     }
 
+    /** A brush mask at the resolution of the picture as framed now. */
+    #fit(m: RasterMask): RasterMask {
+      const raster = resampleRaster(m.raster, ...brushRaster(this.#geometry, ...this.#size!));
+      return raster === m.raster ? m : { ...m, raster };
+    }
+
+    /** The original as framed, at the size of brush masks: what the wand and the like look at. */
+    async #framedOriginal(): Promise<LinearImage> {
+      const source = this.#source!;
+      const { geometry } = this.#model;
+      if (this.#framed?.source !== source || this.#framed.geometry !== geometry) {
+        const longSide = Math.max(...brushRaster(this.#geometry, source.width, source.height));
+        const document = toDocument({ steps: [], next: 1, ...(geometry ? { geometry } : {}), output: { longSide } });
+        const image = (this.#renderer ??= createRenderer()).then((r) => r.apply(source, document));
+        this.#framed = { source, geometry, image };
+        image.catch(() => (this.#framed = undefined)); // tried again at the next click
+      }
+      return this.#framed.image;
+    }
+
+    /** Changes the brush mask on the picture by `f`; dropped if by then the mask is gone. */
+    #select(f: (mask: RasterMask, image: LinearImage) => RasterMask | Promise<RasterMask | undefined>) {
+      const step = this.#onPicture;
+      const edition = this.#edition;
+      if (step?.kind !== 'mask' || !this.#source) return;
+      const mask = () => {
+        const m = edition === this.#edition ? this.#model.steps.find((s) => s.uid === step.uid)?.mask : undefined;
+        return m?.kind === 'raster' ? m : undefined;
+      };
+      const job = this.#selections.then(async () => {
+        if (!mask()) return;
+        this.#say(this.#strings.selecting);
+        try {
+          const image = await this.#framedOriginal();
+          const from = mask();
+          if (!from) return;
+          const fitted = this.#fit(from);
+          // Turned or cropped meanwhile: the click was on another picture.
+          if (fitted.raster.width !== image.width || fitted.raster.height !== image.height) return;
+          const next = await f(fitted, image);
+          if (!next || mask() !== from) return;
+          this.#live(setMask(this.#model, step.uid, next));
+          if (!this.#gesture) this.#commit();
+        } catch (e) {
+          this.#fail(e);
+        }
+      });
+      this.#selections = job;
+      this.#track(job);
+    }
+
+    async #objectAt(mask: RasterMask, image: LinearImage, [x, y]: Vec2, subtract: boolean): Promise<RasterMask | undefined> {
+      const going = this.#object?.result === mask ? this.#object : undefined;
+      const base = going?.base ?? mask.raster;
+      const points = [...(going?.points ?? []), { x, y, positive: !subtract }];
+      const raster = await this.#selectObject?.({ image, base, points });
+      if (!raster) return undefined;
+      const result = { ...mask, raster };
+      this.#object = { base, result, points };
+      return result;
+    }
+
     #showOverlays() {
       const size = this.#comparing ? undefined : this.#size;
       if (size && this.#onPicture?.kind === 'crop') {
@@ -409,6 +490,18 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           },
           set,
           edit: (on) => this.#editOnPicture(on ? { kind: 'mask', uid } : undefined),
+          objects: this.#selectObject !== undefined,
+          chooseTool: (tool) => {
+            this.#brush.tool = tool;
+            this.#object = undefined; // choosing the tool again starts another object
+            this.#onPicture = { kind: 'mask', uid }; // a tool is chosen to be used
+            this.#build();
+          },
+          refine: () => {
+            this.#onPicture = { kind: 'mask', uid };
+            this.#build();
+            this.#select(refineEdges);
+          },
         },
         uid,
       );
@@ -491,6 +584,19 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
   });
 }
 
+/** A point given for an object, normalised to the picture; `positive: false` leaves that part out. */
+export interface ObjectPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly positive: boolean;
+}
+
+/**
+ * Finds the object at `points` in `image` (the original as framed, linear and premultiplied) and
+ * answers with its mask added to `base`, at the same size; undefined selects nothing.
+ */
+export type ObjectSelection = (request: { readonly image: LinearImage; readonly base: RasterMaskData; readonly points: readonly ObjectPoint[] }) => Promise<RasterMaskData | undefined>;
+
 /** The element's public surface (what `document.querySelector('rullino-editor')` gives you). */
 export interface RullinoEditor extends HTMLElement {
   /** The edit document of what the user did; setting it replaces the edit (throws a `ParseError` on a bad one, the current edit stays). Version 3, one chain. */
@@ -499,6 +605,8 @@ export interface RullinoEditor extends HTMLElement {
   image: ImageData | ImageBitmap | Blob;
   /** Replaces the interface's texts (a partial object is merged over the English ones). */
   strings: EditorStrings | Partial<EditorStrings>;
+  /** Selects objects for a brush mask (e.g. with SAM of `@rullino/ml`). The Object tool is offered once this is set. */
+  selectObject: ObjectSelection | undefined;
   /** Resolves when the preview shows the latest state. */
   whenRendered(): Promise<void>;
   addStep(filter: string): void;

@@ -4,6 +4,7 @@ import { fillShape, paintStroke, type BrushOptions, type Shape, type LinearMask,
 // display image's pixel coordinates (viewBox = image size), so ellipses and the gradient's
 // perpendicular lines look the way the mask is computed (distances in units of the longer side).
 
+import type { MaskTool } from './mask-tools';
 import { capture, makeDraggable, makeNudgeable } from './drag';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -30,7 +31,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
  * preview rendering (the drag ends with the window's pointerup).
  */
 export interface OverlayTools {
-  readonly tool: () => 'paint' | 'erase' | 'wand' | 'object' | 'rect' | 'ellipse' | 'lasso';
+  readonly tool: () => MaskTool;
   readonly brush: () => BrushOptions;
   /** Wand click at `uv` (removing with `subtract`); the caller updates the mask (asynchronously). */
   readonly wand: (uv: Vec2, subtract: boolean) => void;

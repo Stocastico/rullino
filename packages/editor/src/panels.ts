@@ -3,6 +3,7 @@
 import { createRasterMask, fitWithin, flipGeometry, geometryFrame, IDENTITY_GEOMETRY, turnGeometry, type Geometry, type Mask } from '@rullino/core';
 import { fitAspect } from './crop-overlay';
 import { el } from './dom';
+import type { MaskTool } from './mask-tools';
 import { checkbox, menu, slider, type Edits } from './inspector';
 import type { EditorStrings } from './strings';
 
@@ -94,7 +95,10 @@ export function newMask(kind: Exclude<MaskKind, 'none'>, old: Mask | undefined, 
 
 /** The brush, shared by the masks of an editor: a tool, not part of the document. */
 export interface Brush {
-  erase: boolean;
+  tool: MaskTool;
+  /** The wand's settings (see `WandSettings`). */
+  tolerance: number;
+  contiguous: boolean;
   /** In units of the picture's longer side. */
   radius: number;
   hardness: number;
@@ -114,6 +118,10 @@ export interface MaskHost {
   choose(kind: MaskKind): void;
   set(mask: Mask): void;
   edit(on: boolean): void;
+  /** Whether the page gave a way to select objects. */
+  readonly objects: boolean;
+  chooseTool(tool: MaskTool): void;
+  refine(): void;
 }
 
 export function maskPanel(host: MaskHost, uid: number): Node[] {
@@ -138,14 +146,29 @@ export function maskPanel(host: MaskHost, uid: number): Node[] {
   if (m.kind === 'radial') out.push(unit('feather', t.maskFeather, m.feather, (feather) => live({ feather })));
   if (m.kind === 'raster') {
     const { brush } = host;
-    const clear = el('button', { id: id('clear'), type: 'button', textContent: t.maskClear });
-    clear.addEventListener('click', () => host.set(changed({ raster: createRasterMask(m.raster.width, m.raster.height) })));
-    out.push(
-      checkbox({ id: id('erase'), name: 'brush-erase', label: t.brushErase, checked: brush.erase }, (erase) => void (brush.erase = erase)),
-      slider({ id: id('size'), name: 'brush-size', label: t.brushSize, min: 0.01, max: 0.25, step: 0.01, value: brush.radius }, { live: (v) => void (brush.radius = v), commit() {} }),
-      slider({ id: id('hardness'), name: 'brush-hardness', label: t.brushHardness, min: 0, max: 1, step: 0.01, value: brush.hardness }, { live: (v) => void (brush.hardness = v), commit() {} }),
-      el('div', { className: 'buttons control' }, clear),
-    );
+    const button = (name: string, text: string, onClick: () => void, pressed?: boolean) => {
+      const b = el('button', { id: id(name), type: 'button', textContent: text, ...(pressed === undefined ? {} : { attrs: { 'aria-pressed': String(pressed) } }) });
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const tools: Record<MaskTool, string> = { paint: t.toolPaint, erase: t.brushErase, rect: t.toolRectangle, ellipse: t.toolEllipse, lasso: t.toolLasso, wand: t.toolWand, object: t.toolObject };
+    const offered = (Object.keys(tools) as MaskTool[]).filter((k) => k !== 'object' || host.objects);
+    out.push(el('div', { className: 'buttons control', attrs: { role: 'group', 'aria-label': t.maskBrush } }, ...offered.map((k) => button(`tool-${k}`, tools[k], () => host.chooseTool(k), brush.tool === k))));
+    const hint = (text: string) => el('p', { className: 'hint' }, text);
+    if (brush.tool === 'paint' || brush.tool === 'erase') {
+      out.push(
+        slider({ id: id('size'), name: 'brush-size', label: t.brushSize, min: 0.01, max: 0.25, step: 0.01, value: brush.radius }, { live: (v) => void (brush.radius = v), commit() {} }),
+        slider({ id: id('hardness'), name: 'brush-hardness', label: t.brushHardness, min: 0, max: 1, step: 0.01, value: brush.hardness }, { live: (v) => void (brush.hardness = v), commit() {} }),
+      );
+    } else if (brush.tool === 'wand') {
+      out.push(
+        slider({ id: id('tolerance'), name: 'wand-tolerance', label: t.wandTolerance, min: 0, max: 1, step: 0.01, value: brush.tolerance }, { live: (v) => void (brush.tolerance = v), commit() {} }),
+        checkbox({ id: id('contiguous'), name: 'wand-contiguous', label: t.wandContiguous, checked: brush.contiguous }, (on) => void (brush.contiguous = on)),
+        hint(t.wandHint),
+      );
+    } else if (brush.tool === 'object') out.push(hint(t.objectHint), button('new-object', t.objectNew, () => host.chooseTool('object')));
+    else out.push(hint(t.shapeHint));
+    out.push(el('div', { className: 'buttons control' }, button('refine', t.maskRefine, () => host.refine()), button('clear', t.maskClear, () => host.set(changed({ raster: createRasterMask(m.raster.width, m.raster.height) })))));
   }
   return out;
 }
