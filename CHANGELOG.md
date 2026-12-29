@@ -11,6 +11,12 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+## [0.10.0]
+
+Edits as files you can reuse: templates (an edit document with named variables, filled in from the command line or a CSV), sidecars next to the photos, `rullino watch` for a folder and `rullino diff` to compare two images. `<rullino-editor>` becomes a real editor (undo, crop, masks, curves, looks), `@rullino/mcp` (new) gives an AI assistant the `rullino` command over MCP, and eight more filters have a fast CPU path.
+
+**Before you upgrade**: documents written by 0.9 render as before. A document with `variables` needs 0.10 to be read. In `@rullino/editor`, `ModelStep.params` is now typed `Record<string, unknown>`, and `konva` is no longer a peer dependency.
+
 ### Added
 
 - **editor**: undo and redo (buttons, `undo()` / `redo()`, Ctrl+Z; one drag is one step), *Show the original*, crop with proportions, rotate, flip and straighten, and masks per step (linear, radial, brush), all edited on the picture; widgets for curves, colours, kernels and looks, with grouped params folded (#195). The handles and curve points also move with the arrow keys, the focus survives a redraw, and axe runs on the element in CI, light and dark. Exported from the model: `setMask`, `setGeometry`, `paramValue`; `Control` has the new kinds and a `group`.

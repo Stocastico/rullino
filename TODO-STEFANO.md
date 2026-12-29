@@ -1,13 +1,13 @@
 # TODO Stefano
 
-Solo ciò che può fare il maintainer, e solo ciò che è ancora aperto: una voce fatta si toglie. Aggiornato il 23 dicembre 2026 (0.9.0 è su npm con tutti i pacchetti tranne `mcp`, wiki pubblicata, Discussions e milestone attive, `main` protetto).
+Solo ciò che può fare il maintainer, e solo ciò che è ancora aperto: una voce fatta si toglie. Aggiornato il 29 dicembre 2026 (0.9.0 è su npm; di `mcp` c'è il segnaposto 0.0.0, wiki pubblicata, Discussions e milestone attive, `main` protetto).
 
-## 1. Prima della prossima release (0.10.0)
+## 1. Release 0.10.0 (pronta in `main`)
 
-- [ ] **`@rullino/mcp` su npm** (oggi non esiste). In una cartella vuota crea `package.json` con `{ "name": "@rullino/mcp", "version": "0.0.0", "description": "placeholder" }`, poi `npm publish --access public`. Su npmjs.com → pacchetto → Settings → Trusted Publisher → GitHub Actions: utente `Stocastico`, repository `rullino`, workflow `release.yml`, nessun environment. Infine `npm deprecate @rullino/mcp@0.0.0 "placeholder"`. Senza questo passo gli altri pacchetti escono lo stesso, e rilanciando il workflow esce solo `mcp`.
-- [ ] **Decidi la release**: in `main` ci sono già `rullino watch` e `diff`, sidecar, template, server MCP e percorsi CPU più veloci. Se dici di sì, Claude prepara versione e CHANGELOG; dopo il merge tocca a te: `git checkout main && git pull && git tag v0.10.0 origin/main && git push origin v0.10.0`.
-- [ ] **PR di Dependabot** #253 (wasm-vips) e #254 (strumenti di sviluppo): guardale e uniscile, o di' a Claude di farlo.
-- [ ] **Parole chiave npm**: tenere `sharp-alternative` su `@rullino/web` e `@rullino/node`? `node` usa ancora sharp per JPEG e WebP, quindi può sembrare una forzatura.
+- [ ] Sul PC con la RTX: `git checkout main && git pull && pnpm install && pnpm typecheck && pnpm test:all`.
+- [ ] Se è tutto verde: `git tag v0.10.0 origin/main && git push origin v0.10.0`. Al resto pensa `release.yml` (`mcp` esce per ultimo; se un pacchetto fallisce, rilanciando il workflow escono solo quelli mancanti).
+- [ ] Dopo, in una cartella vuota: `npm init -y && npm i @rullino/web @rullino/node`, poi `npx rullino --help`.
+- [ ] Se non l'hai già fatto: `npm deprecate @rullino/mcp@0.0.0 "placeholder"`.
 
 ## 2. Con la tua macchina
 
