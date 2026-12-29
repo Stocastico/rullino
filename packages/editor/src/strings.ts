@@ -1,4 +1,12 @@
-/** Every text of the interface but the filters' own names and descriptions, which come from their schemas. */
+/** The texts of one filter; what is missing is shown as the filter's own schema says (English). */
+export interface FilterStrings {
+  readonly label?: string;
+  readonly params?: Readonly<Record<string, { readonly label?: string; readonly description?: string; readonly options?: Readonly<Record<string, string>> }>>;
+  /** The names of the groups params are folded in, by their English name. */
+  readonly groups?: Readonly<Record<string, string>>;
+}
+
+/** Every text of the interface. Those of the filters are in `filters`, by filter id, and come from the filters' schemas without it. */
 export interface EditorStrings {
   addEffect: string;
   export: string;
@@ -71,6 +79,11 @@ export interface EditorStrings {
   wandContiguous: string;
   maskRefine: string;
   selecting: string;
+  lutFile: string;
+  lutFailed: string;
+  /** The groups of the effects menu, by category id. */
+  categories: Readonly<Record<string, string>>;
+  filters: Readonly<Record<string, FilterStrings>>;
 }
 
 export const DEFAULT_STRINGS: EditorStrings = {
@@ -145,4 +158,8 @@ export const DEFAULT_STRINGS: EditorStrings = {
   wandContiguous: 'Connected area only',
   maskRefine: 'Refine edges',
   selecting: 'Selecting…',
+  lutFile: 'Load a LUT file (.cube, .3dl, HaldCLUT)',
+  lutFailed: 'Could not read',
+  categories: { adjust: 'Adjust', look: 'Look', classic: 'Classic', stylize: 'Stylize' },
+  filters: {},
 };

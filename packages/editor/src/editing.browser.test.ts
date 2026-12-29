@@ -1,4 +1,5 @@
 import axe from 'axe-core';
+import { createLut } from '@rullino/core';
 import { cdp } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineRullinoEditor, type RullinoEditor } from './element';
@@ -126,6 +127,49 @@ describe('widgets for the richer params', () => {
     expect(lut!.params).toEqual({ look: { ref: 'look:noir' } });
     await e.el.whenRendered();
     expect(e.$('[part=status]').textContent).toBe(DEFAULT_STRINGS.ready);
+  });
+
+  const CUBE = `LUT_3D_SIZE 2\n${'1 1 1\n'.repeat(8)}`; // everything white
+
+  it('a LUT file becomes a choice of the menu, is drawn, and is in the document by name with its table in `luts`', async () => {
+    const e = await make([{ filter: 'applyLut', params: {} }]);
+    const load = (name: string, text: string) => {
+      const files = new DataTransfer();
+      files.items.add(new File([text], name));
+      const input = e.$<HTMLInputElement>('#s1-look-file');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    load('white.cube', CUBE);
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.params).toEqual({ look: { ref: 'lut:white' } });
+    expect(e.el.luts['lut:white']!.size).toBe(2);
+    expect(e.$<HTMLSelectElement>('[name=look]').selectedOptions[0]!.textContent).toBe('white');
+    expect(e.pixel(0.1, 0.5)).toBe(255);
+    load('white.cube', CUBE.replaceAll('1 1 1', '0 0 0')); // same name, another table: both stay
+    await e.el.whenRendered();
+    expect(e.node().steps[0]!.params).toEqual({ look: { ref: 'lut:white 2' } });
+    expect(e.pixel(0.1, 0.5)).toBe(0);
+    e.el.undo();
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBe(255);
+    load('broken.cube', 'nonsense');
+    await e.el.whenRendered();
+    expect(e.$('[part=status]').textContent).toMatch(/broken\.cube/);
+    expect(e.node().steps[0]!.params).toEqual({ look: { ref: 'lut:white' } });
+  });
+
+  it('the page adds LUTs by name, before the documents that use them', async () => {
+    const e = await make();
+    const doc = { version: 2, steps: [{ filter: 'applyLut', params: { look: { ref: 'lut:brand' } } }] };
+    expect(() => (e.el.document = doc)).toThrow(/unknown LUT/);
+    e.el.addLut('lut:brand', createLut(2, new Float32Array(24).fill(1)));
+    e.el.document = doc;
+    await e.el.whenRendered();
+    expect(e.pixel(0.1, 0.5)).toBe(255);
+    expect(() => e.el.addLut('look:noir', e.el.luts['lut:brand']!)).toThrow(/look:/);
+    expect(() => e.el.addLut('lut:brand', e.el.luts['lut:brand']!)).not.toThrow();
+    expect(() => e.el.addLut('lut:brand', createLut(2, new Float32Array(24)))).toThrow(/already/);
   });
 
   it('a curve is dragged as one undo step, each channel on its own tab, which survives a rebuild', async () => {

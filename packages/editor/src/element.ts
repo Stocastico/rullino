@@ -7,7 +7,7 @@
 // its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
 // `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts`, `perspective-overlay.ts`
 // and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
-import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
+import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Lut, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
@@ -15,10 +15,11 @@ import { el } from './dom';
 import { History } from './history';
 import { section, stepControls, type InspectorHost } from './inspector';
 import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
-import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type ModelStep } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, resolveLut, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type LutLibrary, type ModelStep } from './model';
 import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
 import { DEFAULT_STRINGS, type EditorStrings } from './strings';
 import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './perspective-overlay';
+import { readLutFile } from './lut-file';
 import { refineEdges, wandMask } from './mask-tools';
 import { STYLE } from './style';
 
@@ -65,6 +66,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #source: ImageData | undefined;
     #preview: { image: ImageData; scale: number } | undefined;
     #strings: EditorStrings = DEFAULT_STRINGS;
+    #luts: LutLibrary = {};
     #renderer: Promise<Renderer> | undefined;
     #pending: Promise<unknown> = Promise.resolve();
     #dirty = false;
@@ -152,10 +154,10 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
 
     get document() {
-      return toDocument(this.#model);
+      return toDocument(this.#model, this.#luts);
     }
     set document(doc: unknown) {
-      this.#model = fromDocument(doc); // throws on a bad document: the current edit stays
+      this.#model = fromDocument(doc, this.#luts); // throws on a bad document: the current edit stays
       this.#edition++;
       this.#history = new History(this.#model); // the page's doing, not the user's: nothing to undo
       this.#onPicture = undefined;
@@ -189,6 +191,18 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#edit(addStep(this.#model, filter));
     }
 
+    get luts(): LutLibrary {
+      return this.#luts;
+    }
+
+    addLut(name: string, lut: Lut) {
+      if (name.startsWith('look:')) throw new Error(`"${name}": names in look: are the looks' own`);
+      // The steps hold the table itself: under a second one the name would no longer be theirs.
+      if (Object.hasOwn(this.#luts, name) && this.#luts[name] !== lut) throw new Error(`"${name}" is another LUT already`);
+      this.#luts = { ...this.#luts, [name]: lut };
+      this.#build();
+    }
+
     undo() {
       this.#travel(() => this.#history.undo());
     }
@@ -213,6 +227,10 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         this.#schedule();
       });
       this.#track(done.catch((e) => this.#fail(e)));
+    }
+
+    #createRenderer(): Promise<Renderer> {
+      return createRenderer({ resolveLut: (ref) => resolveLut(ref, this.#luts) });
     }
 
     #track(work: Promise<unknown>) {
@@ -260,7 +278,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     #tell() {
       this.#untold = false;
-      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model) }, bubbles: true, composed: true }));
+      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model, this.#luts) }, bubbles: true, composed: true }));
     }
 
     /** From a press inside the editor to its release anywhere. */
@@ -305,7 +323,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         const { perspective: _, ...rest } = this.#geometry;
         m = setGeometry(m, { ...rest, straighten: 0, crop: IDENTITY_GEOMETRY.crop });
       }
-      return toDocument(m);
+      return toDocument(m, this.#luts);
     }
 
     /** Renders the latest state; edits that arrive during a render coalesce into one more. */
@@ -320,7 +338,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           if (!preview) continue;
           this.#say(this.#strings.rendering);
           try {
-            const r = await (this.#renderer ??= createRenderer());
+            const r = await (this.#renderer ??= this.#createRenderer());
             const out = await r.pixels(preview.image, this.#shown(), { scale: preview.scale });
             this.#canvas.width = out.width;
             this.#canvas.height = out.height;
@@ -354,7 +372,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (this.#framed?.source !== source || this.#framed.geometry !== geometry) {
         const longSide = Math.max(...brushRaster(this.#geometry, source.width, source.height));
         const document = toDocument({ steps: [], next: 1, ...(geometry ? { geometry } : {}), output: { longSide } });
-        const image = (this.#renderer ??= createRenderer()).then((r) => r.apply(source, document));
+        const image = (this.#renderer ??= this.#createRenderer()).then((r) => r.apply(source, document));
         this.#framed = { source, geometry, image };
         image.catch(() => (this.#framed = undefined)); // tried again at the next click
       }
@@ -415,8 +433,8 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     async #export() {
       if (!this.#source) return;
-      const r = await (this.#renderer ??= createRenderer());
-      const blob = await r.render(this.#source, toDocument(this.#model));
+      const r = await (this.#renderer ??= this.#createRenderer());
+      const blob = await r.render(this.#source, toDocument(this.#model, this.#luts));
       this.dispatchEvent(new CustomEvent('export', { detail: { blob }, bubbles: true, composed: true }));
     }
 
@@ -440,9 +458,27 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         strings: this.#strings,
         open: this.#open,
         curveTab: this.#curveTab,
-        edits: (uid, key) => ({ live: (v) => this.#live(setParam(this.#model, uid, key, v)), commit: () => this.#commit() }),
-        dragged: (uid, key, v) => this.#dragged(setParam(this.#model, uid, key, v)),
+        luts: this.#luts,
+        loadLut: (uid, key, file) => this.#track(this.#loadLut(uid, key, file)),
+        edits: (uid, key) => ({ live: (v) => this.#live(setParam(this.#model, uid, key, v, this.#luts)), commit: () => this.#commit() }),
+        dragged: (uid, key, v) => this.#dragged(setParam(this.#model, uid, key, v, this.#luts)),
       };
+    }
+
+    /** A LUT file as a named LUT (`lut:<title>`, numbered when another has that name), chosen for the param. */
+    async #loadLut(uid: number, key: string, file: File) {
+      const edition = this.#edition;
+      try {
+        const lut = await readLutFile(file);
+        const title = `lut:${lut.title}`;
+        let name = title;
+        for (let i = 2; Object.hasOwn(this.#luts, name); i++) name = `${title} ${i}`;
+        this.#luts = { ...this.#luts, [name]: lut };
+        if (edition === this.#edition && this.#model.steps.some((s) => s.uid === uid)) this.#edit(setParam(this.#model, uid, key, name, this.#luts));
+        else this.#build();
+      } catch (e) {
+        this.#say(`${this.#strings.lutFailed} ${file.name}: ${(e as Error).message}`);
+      }
     }
 
     #geometrySection(): HTMLElement {
@@ -532,8 +568,8 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       const groups = new Map<string, HTMLOptGroupElement>();
       for (const f of availableFilters()) {
         let g = groups.get(f.category);
-        if (!g) groups.set(f.category, (g = el('optgroup', { label: f.category })));
-        g.append(el('option', { value: f.id }, f.label));
+        if (!g) groups.set(f.category, (g = el('optgroup', { label: t.categories[f.category] ?? DEFAULT_STRINGS.categories[f.category] ?? f.category })));
+        g.append(el('option', { value: f.id }, t.filters[f.id]?.label ?? f.label));
       }
       node.append(...groups.values());
       node.addEventListener('change', () => node.value && this.addStep(node.value));
@@ -544,7 +580,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #build() {
       const t = this.#strings;
       const focused = this.#root.activeElement?.id;
-      const labels = new Map(filters.map((f) => [f.id, f.label]));
+      const labels = new Map(filters.map((f) => [f.id, t.filters[f.id]?.label ?? f.label]));
       if (this.#onPicture?.kind === 'mask' && !this.#maskOnPicture()) this.#onPicture = undefined;
 
       this.#canvas.setAttribute('aria-label', t.preview);
@@ -605,6 +641,13 @@ export interface RullinoEditor extends HTMLElement {
   image: ImageData | ImageBitmap | Blob;
   /** Replaces the interface's texts (a partial object is merged over the English ones). */
   strings: EditorStrings | Partial<EditorStrings>;
+  /**
+   * The LUTs documents may name besides the looks: those given to `addLut` and the files the user loaded
+   * (`lut:<title>`). A document holds only the name: whoever renders it elsewhere needs these tables.
+   */
+  readonly luts: LutLibrary;
+  /** Adds a named LUT, before opening a document that uses it. A name keeps its table: throws for another one. */
+  addLut(name: string, lut: Lut): void;
   /** Selects objects for a brush mask (e.g. with SAM of `@rullino/ml`). The Object tool is offered once this is set. */
   selectObject: ObjectSelection | undefined;
   /** Resolves when the preview shows the latest state. */

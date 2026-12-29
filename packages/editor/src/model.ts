@@ -46,6 +46,14 @@ export type Control =
   /** A LUT, chosen among the looks: `options` maps a reference (`look:<id>`) to the look's name; '' is none. */
   | (ControlBase & { readonly kind: 'look'; readonly options: Readonly<Record<string, string>>; readonly default: '' });
 
+/** LUTs by the name documents refer to them with, on top of the looks (`look:<id>`). */
+export type LutLibrary = Readonly<Record<string, Lut>>;
+
+/** The LUT a name stands for: a look's, or one of the page's. */
+export const resolveLut = (ref: string, luts: LutLibrary = {}): Lut | undefined => resolveLookLut(ref) ?? (Object.hasOwn(luts, ref) ? luts[ref] : undefined);
+
+const lutRef = (lut: Lut, luts: LutLibrary): string | undefined => lookLutRef(lut) ?? Object.keys(luts).find((name) => luts[name] === lut);
+
 const filterOf = (id: string) => {
   const f = filters.find((x) => x.id === id);
   if (!f) throw new Error(`unknown filter "${id}"`);
@@ -74,12 +82,12 @@ export function controlsFor(id: string): Control[] {
   return out;
 }
 
-/** The value a control shows for a param of a step: the step's own or the default; a look's reference for a LUT. */
-export function paramValue(step: ModelStep, key: string): unknown {
+/** The value a control shows for a param of a step: the step's own or the default; for a LUT its name (a look's, or one in `luts`). */
+export function paramValue(step: ModelStep, key: string, luts: LutLibrary = {}): unknown {
   const p = schemaOf(step.filter)[key];
   if (!p) throw new Error(`filter "${step.filter}" has no parameter "${key}"`);
   const v = step.params[key] ?? p.default;
-  return p.type === 'lut' ? (lookLutRef(v as Lut) ?? '') : v;
+  return p.type === 'lut' ? (lutRef(v as Lut, luts) ?? '') : v;
 }
 
 /** LUTs and images are compared by identity (as the pipeline caches them), everything else by value. */
@@ -101,16 +109,16 @@ const update = (m: EditorModel, uid: number, f: (s: ModelStep) => ModelStep): Ed
 };
 
 /**
- * Sets a param (a LUT by its look's reference, '' for none): a number is clamped to the schema's
+ * Sets a param (a LUT by its name, a look's or one in `luts`, '' for none): a number is clamped to the schema's
  * range, a malformed value throws, and a value equal to the default removes the param.
  */
-export function setParam(m: EditorModel, uid: number, key: string, value: unknown): EditorModel {
+export function setParam(m: EditorModel, uid: number, key: string, value: unknown, luts: LutLibrary = {}): EditorModel {
   return update(m, uid, (s) => {
     const p = schemaOf(s.filter)[key];
     if (!p || p.type === 'image') throw new Error(`filter "${s.filter}" has no editable parameter "${key}" (unknown parameter "${key}")`);
     let v = value;
     if (p.type === 'lut') {
-      v = value === '' ? p.default : resolveLookLut(String(value));
+      v = value === '' ? p.default : resolveLut(String(value), luts);
       if (!v) throw new Error(`unknown look "${value}"`);
     } else v = (resolveParams({ [key]: p }, { [key]: value } as never) as Record<string, unknown>)[key];
     const { [key]: _old, ...rest } = s.params;
@@ -153,14 +161,14 @@ export function toSteps(m: EditorModel): Step[] {
   return m.steps.map((s) => ({ filter: filterOf(s.filter), params: s.params, ...(s.enabled ? {} : { enabled: false }), ...(s.mask ? { mask: s.mask } : {}) }));
 }
 
-/** The model as an edit document (version 3, one chain), with the geometry and output it was read with. */
-export function toDocument(m: EditorModel): EditDocument {
-  return serializeChain(toSteps(m), { ...(m.geometry ? { geometry: m.geometry } : {}), ...(m.output ? { output: m.output } : {}), lutRef: lookLutRef });
+/** The model as an edit document (version 3, one chain), with the geometry and output it was read with. LUTs that are not a look's need their names in `luts`. */
+export function toDocument(m: EditorModel, luts: LutLibrary = {}): EditDocument {
+  return serializeChain(toSteps(m), { ...(m.geometry ? { geometry: m.geometry } : {}), ...(m.output ? { output: m.output } : {}), lutRef: (lut) => lutRef(lut, luts) });
 }
 
 /** Reads a document the editor can show: one chain on one input, any version. A graph is refused by name. */
-export function fromDocument(doc: unknown): EditorModel {
-  const { steps, geometry, output } = parseChain(doc, { filters, resolveLut: resolveLookLut });
+export function fromDocument(doc: unknown, luts: LutLibrary = {}): EditorModel {
+  const { steps, geometry, output } = parseChain(doc, { filters, resolveLut: (ref) => resolveLut(ref, luts) });
   return {
     steps: steps.map((s, i) => {
       const schema = schemaOf(s.filter.id);

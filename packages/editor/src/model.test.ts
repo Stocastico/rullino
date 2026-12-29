@@ -1,3 +1,4 @@
+import { createLut } from '@rullino/core';
 import { describe, expect, it } from 'vitest';
 import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, paramValue, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, toSteps } from './model';
 
@@ -122,6 +123,28 @@ describe('params that are not a number, a switch or a menu', () => {
     expect(toDocument(m)).toMatchObject({ nodes: [{ steps: [{ filter: 'applyLut', params: { look: { ref: 'look:noir' } } }] }] });
     expect(paramValue(setParam(m, 1, 'look', '').steps[0]!, 'look')).toBe('');
     expect(() => setParam(m, 1, 'look', 'look:nope')).toThrow(/unknown look "look:nope"/);
+  });
+});
+
+describe('LUTs the page adds', () => {
+  const mine = createLut(2, new Float32Array(24).fill(0.5));
+  const luts = { 'lut:mine': mine };
+
+  it('are set, shown, written and read by their name; without the list they are refused', () => {
+    const m = setParam(addStep(emptyModel(), 'applyLut'), 1, 'look', 'lut:mine', luts);
+    expect(m.steps[0]!.params.look).toBe(mine);
+    expect(paramValue(m.steps[0]!, 'look', luts)).toBe('lut:mine');
+    const doc = toDocument(m, luts);
+    expect(doc).toMatchObject({ nodes: [{ steps: [{ params: { look: { ref: 'lut:mine' } } }] }] });
+    expect(fromDocument(doc, luts).steps[0]!.params.look).toBe(mine);
+    expect(() => setParam(m, 1, 'look', 'lut:mine')).toThrow(/unknown look/);
+    expect(() => fromDocument(doc)).toThrow(/unknown LUT/);
+    expect(() => setParam(m, 1, 'look', 'toString', luts)).toThrow(/unknown look/);
+  });
+
+  it('sit next to the looks, which keep their names', () => {
+    const m = setParam(addStep(emptyModel(), 'applyLut'), 1, 'look', 'look:noir', { 'look:noir': mine });
+    expect(m.steps[0]!.params.look).not.toBe(mine);
   });
 });
 
