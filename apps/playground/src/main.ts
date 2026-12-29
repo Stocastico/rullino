@@ -39,11 +39,9 @@ import { createRenderer as createWebRenderer, type Renderer as WebRenderer } fro
 import { growMask, type OrtModule, type SamPoint } from '@rullino/ml';
 import { bakeLut, lookLutRef, looks, lookSteps, resolveLookLut } from '@rullino/presets';
 import { createEffectBrowser } from './effect-browser';
-import { createFilmStrip } from './film-strip';
 import { effectiveMask, newStep, renderChain, SELECTION, withMask, withSelection, type ChainState } from './chain-ui';
-import { createCropOverlay, createMaskOverlay, fitAspect, History } from '@rullino/editor/internal';
+import { createCropOverlay, createFilmStrip, createMaskOverlay, createPerspectiveOverlay, fitAspect, History, UNIT_QUAD } from '@rullino/editor/internal';
 import { renderGeometryControls, type Aspect, type EditMode } from './geometry-ui';
-import { createPerspectiveOverlay, UNIT_QUAD } from './perspective-overlay';
 import { drawHistogram } from './histogram-view';
 import { brushOptions, brushSize, fitRaster, setImageSize, setMaskSource, tools, wandAt } from './mask-ui';
 import { samples } from './samples';
@@ -863,7 +861,7 @@ const chainUi = renderChain(
 );
 
 // The chain as a film strip under the photo; every edit goes through chainUi, which tells the strip.
-const strip = createFilmStrip($<HTMLDivElement>('strip'), filters, {
+const strip = createFilmStrip($<HTMLDivElement>('strip'), {
   select: (uid) => chainUi.select(uid),
   toggle: (uid, enabled) => chainUi.toggle(uid, enabled),
   remove: (uid) => {
@@ -872,9 +870,16 @@ const strip = createFilmStrip($<HTMLDivElement>('strip'), filters, {
   },
   move: (from, to) => chainUi.move(from, to),
   add: () => effectBrowser.open(),
+  selectArea: () => chainUi.select(SELECTION),
   solo: (uid) => setSolo(uid),
 });
-chainUi.subscribe((state) => strip.set(state));
+chainUi.subscribe((state) =>
+  strip.set({
+    steps: state.steps.map((s) => ({ uid: s.uid, label: byId.get(s.filterId)!.label, enabled: s.enabled })),
+    selected: state.selected,
+    area: { selected: state.selected === SELECTION, set: state.selection !== undefined },
+  }),
+);
 function setSolo(uid: string | undefined): void {
   soloUid = uid;
   strip.setSolo(uid);

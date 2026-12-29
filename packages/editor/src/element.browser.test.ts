@@ -84,6 +84,31 @@ describe('<rullino-editor>', () => {
     expect(el.shadowRoot!.querySelector('[aria-live]')).not.toBeNull();
   });
 
+  it('the filters are translated too: names, params, options, groups and categories, English where a text is missing', async () => {
+    const el = await make();
+    el.strings = {
+      categories: { adjust: 'Regolazioni' },
+      filters: {
+        grayscale: { label: 'Scala di grigi', params: { method: { label: 'Metodo', description: 'Come', options: { luminance: 'Luminanza' } } } },
+        colorGrading: { groups: { Shadows: 'Ombre' } },
+        curves: { params: { red: { label: 'Rosso' } } },
+      },
+    };
+    el.document = { version: 2, steps: [{ filter: 'grayscale', params: {} }, { filter: 'colorGrading', params: {} }, { filter: 'curves', params: {} }] };
+    await el.whenRendered();
+    const root = el.shadowRoot!;
+    expect(root.querySelector('li[part~=step] strong')!.textContent).toBe('Scala di grigi');
+    expect(root.querySelector('#s1-remove')!.getAttribute('aria-label')).toBe('Remove: Scala di grigi');
+    const method = root.querySelector<HTMLSelectElement>('select[name=method]')!;
+    expect([method.labels[0]!.textContent, method.labels[0]!.title, method.options[0]!.textContent]).toEqual(['Metodo', 'Come', 'Luminanza']);
+    expect(root.querySelector('input[name=amount]')!.previousElementSibling!.textContent).toBe('Amount');
+    expect(root.querySelector('#d-2-Shadows')!.textContent).toBe('Ombre');
+    expect(root.querySelector('#s3-tab-red')!.textContent).toBe('Rosso');
+    expect(root.querySelector('#add option[value=grayscale]')!.textContent).toBe('Scala di grigi');
+    expect(root.querySelector('#add option[value=invert]')!.textContent).toBe('Invert');
+    expect([...root.querySelectorAll<HTMLOptGroupElement>('#add optgroup')].map((g) => g.label).sort()).toEqual(['Classic', 'Look', 'Regolazioni', 'Stylize']);
+  });
+
   it('shows switches and menus too, and a change in either lands in the document and re-renders', async () => {
     const el = await make();
     el.document = { version: 2, steps: [{ filter: 'grayscale', params: {} }, { filter: 'adaptiveThreshold', params: {} }] };

@@ -1,6 +1,6 @@
 import { defaultParams, resolveParams, type LinearImage, type Lut, type Param, type ParamSchema, type ParamValues } from '@rullino/core';
 import { renderCurveEditor } from '@rullino/editor/internal';
-import { describeLut, readLutFile } from './lut-file';
+import { describeLut, readLutFile } from '@rullino/editor/internal';
 
 // Builds the parameter UI for a filter straight from its schema: a new filter gets
 // sliders, checkboxes and menus without any playground code.

@@ -11,6 +11,18 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+### Added
+
+- **editor**: perspective corners on the picture; rectangle, ellipse, lasso, wand and *Refine edges* for brush masks, and an *Object* tool when the page sets `selectObject` (e.g. SAM from `@rullino/ml`); LUT files (`.cube`, `.3dl`, HaldCLUT) and named LUTs (`addLut`, `luts`); a film strip with the `film-strip` attribute; the filters' names, params, options and groups can be translated through `strings.filters` and `strings.categories` (#195). `setParam`, `paramValue`, `toDocument` and `fromDocument` take an optional list of LUTs.
+
+### Changed
+
+- **editor**: a full `EditorStrings` object needs the new texts (a partial one, as `strings` takes, does not).
+
+### Fixed
+
+- **ml**: object removal could not download its model: the pinned revision of the MI-GAN repository on Hugging Face no longer exists (404). `MIGAN` points to the current one; the file is the same, byte for byte (SHA-256 unchanged). In 0.10.0 and before, pass `fetchModel` a file with the new URL: `{ ...MIGAN.model, url: 'https://huggingface.co/andraniksargsyan/migan/resolve/1538c135034b8cfe7a8472f34d09c8a5a45b17a7/migan_pipeline_v2.onnx' }`.
+
 ## [0.10.0]
 
 Edits as files you can reuse: templates (an edit document with named variables, filled in from the command line or a CSV), sidecars next to the photos, `rullino watch` for a folder and `rullino diff` to compare two images. `<rullino-editor>` becomes a real editor (undo, crop, masks, curves, looks), `@rullino/mcp` (new) gives an AI assistant the `rullino` command over MCP, and eight more filters have a fast CPU path.

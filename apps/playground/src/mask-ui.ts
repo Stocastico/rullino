@@ -1,4 +1,5 @@
-import { createRasterMask, fitWithin, magicWand, refineMask, resampleRaster, type BrushOptions, type LinearImage, type Mask, type RasterMask, type Vec2 } from '@rullino/core';
+import { createRasterMask, fitWithin, resampleRaster, type BrushOptions, type LinearImage, type Mask, type RasterMask, type Vec2 } from '@rullino/core';
+import { refineEdges, wandMask, type MaskTool } from '@rullino/editor/internal';
 
 // Mask controls of a chain step: kind, invert, opacity, and the shape's own settings. Positions
 // are edited on the image (overlay); here only what has no natural on-image handle.
@@ -24,7 +25,7 @@ export const emptyBrush = (): Mask => ({ kind: 'raster', raster: createRasterMas
 
 /** Tool settings, shared by every brush mask (tools, not part of the mask). */
 export const tools = {
-  tool: 'paint' as 'paint' | 'erase' | 'wand' | 'object' | 'rect' | 'ellipse' | 'lasso',
+  tool: 'paint' as MaskTool,
   /** Changes when a new object selection starts (the Object tool's points begin again). */
   objectSession: 0,
   radius: 0.04,
@@ -55,16 +56,14 @@ export async function wandAt(current: RasterMask, uv: Vec2, subtract: boolean): 
   if (!maskSource) return undefined;
   const mask = fitRaster(current);
   const { width, height } = mask.raster;
-  const image = await maskSource(width, height);
-  const raster = magicWand(image, uv, { tolerance: tools.tolerance, contiguous: tools.contiguous, softness: 0.25, into: mask.raster, subtract });
-  return { ...mask, raster };
+  return wandMask(mask, await maskSource(width, height), uv, tools, subtract);
 }
 
 async function refined(current: RasterMask): Promise<Mask | undefined> {
   if (!maskSource) return undefined;
   const mask = fitRaster(current);
   const { width, height } = mask.raster;
-  return { ...mask, raster: refineMask(mask.raster, await maskSource(width, height), { radius: 0.008, epsilon: 1e-3 }) };
+  return refineEdges(mask, await maskSource(width, height));
 }
 
 function slider(label: string, action: string, value: number, onInput: (v: number) => void) {

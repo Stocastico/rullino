@@ -3,8 +3,8 @@
 import type { CurvePoints } from '@rullino/core';
 import { renderCurveEditor } from './curve-editor';
 import { el } from './dom';
-import { controlsFor, paramValue, type Control, type ModelStep } from './model';
-import type { EditorStrings } from './strings';
+import { controlsFor, paramValue, type Control, type LutLibrary, type ModelStep } from './model';
+import type { EditorStrings, FilterStrings } from './strings';
 
 export interface Edits<T> {
   live(value: T): void;
@@ -57,6 +57,10 @@ export interface InspectorHost {
   readonly open: Set<string>;
   /** The curve shown for each step that has several, by the step's uid. */
   readonly curveTab: Map<number, string>;
+  /** The page's LUTs, offered next to the looks. */
+  readonly luts: LutLibrary;
+  /** Reads a LUT file and sets it. */
+  loadLut(uid: number, key: string, file: File): void;
   edits(uid: number, key: string): Edits<unknown>;
   /** An edit made by dragging, or by arrow keys: done when the pointer is released, or at once without one. */
   dragged(uid: number, key: string, value: unknown): void;
@@ -71,7 +75,7 @@ export function section(host: Pick<InspectorHost, 'open'>, key: string, title: s
 
 function widget(host: InspectorHost, step: ModelStep, c: Exclude<Control, { kind: 'curve' }>): HTMLElement {
   const base = { id: `s${step.uid}-${c.key}`, name: c.key, label: c.label, title: c.description };
-  const value = paramValue(step, c.key);
+  const value = paramValue(step, c.key, host.luts);
   const edits = host.edits(step.uid, c.key);
   const set = (v: unknown) => {
     edits.live(v);
@@ -84,8 +88,17 @@ function widget(host: InspectorHost, step: ModelStep, c: Exclude<Control, { kind
       return checkbox({ ...base, checked: value as boolean }, set);
     case 'select':
       return menu({ ...base, options: c.options, value: value as string }, set);
-    case 'look':
-      return menu({ ...base, options: { '': host.strings.noLook, ...c.options }, value: value as string }, set);
+    case 'look': {
+      const own = Object.fromEntries(Object.keys(host.luts).map((name) => [name, name.replace(/^lut:/, '')]));
+      const file = el('input', { id: `${base.id}-file`, name: `${c.key}-file`, type: 'file', accept: '.cube,.3dl,image/*' });
+      file.addEventListener('change', () => file.files?.[0] && host.loadLut(step.uid, c.key, file.files[0]));
+      return el(
+        'div',
+        {},
+        menu({ ...base, options: { '': host.strings.noLook, ...c.options, ...own }, value: value as string }, set),
+        el('div', { className: 'control' }, el('label', { htmlFor: file.id }, host.strings.lutFile), file),
+      );
+    }
     case 'color': {
       // <input type=color> speaks #rrggbb, i.e. 8-bit sRGB: the param's own encoding.
       const input = el('input', { id: base.id, name: c.key, type: 'color', value: hex(value as readonly number[]) });
@@ -141,9 +154,17 @@ function curveWidget(host: InspectorHost, step: ModelStep, curves: readonly Extr
   return el('div', { className: 'curve' }, ...(curves.length > 1 ? [el('div', { className: 'buttons' }, ...buttons)] : []), box);
 }
 
+/** A control with the texts the page gave for it. */
+function translated<C extends Control>(c: C, filter: FilterStrings | undefined): C {
+  const t = filter?.params?.[c.key];
+  if (!t) return c;
+  return { ...c, label: t.label ?? c.label, description: t.description ?? c.description, ...(c.kind === 'select' && t.options ? { options: { ...c.options, ...t.options } } : {}) };
+}
+
 /** All the widgets of a step; params that share a group fold together. */
 export function stepControls(host: InspectorHost, step: ModelStep): Node[] {
-  const controls = controlsFor(step.filter);
+  const texts = host.strings.filters[step.filter];
+  const controls = controlsFor(step.filter).map((c) => translated(c, texts));
   const curves = controls.filter((c) => c.kind === 'curve');
   const out: Node[] = curves.length ? [curveWidget(host, step, curves)] : [];
   const groups = new Map<string, HTMLDetailsElement>();
@@ -156,7 +177,7 @@ export function stepControls(host: InspectorHost, step: ModelStep): Node[] {
     }
     let g = groups.get(c.group);
     if (!g) {
-      groups.set(c.group, (g = section(host, `${step.uid}-${c.group}`, c.group)));
+      groups.set(c.group, (g = section(host, `${step.uid}-${c.group}`, texts?.groups?.[c.group] ?? c.group)));
       out.push(g);
     }
     g.append(node);

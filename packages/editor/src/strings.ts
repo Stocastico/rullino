@@ -1,4 +1,12 @@
-/** Every text of the interface but the filters' own names and descriptions, which come from their schemas. */
+/** The texts of one filter; what is missing is shown as the filter's own schema says (English). */
+export interface FilterStrings {
+  readonly label?: string;
+  readonly params?: Readonly<Record<string, { readonly label?: string; readonly description?: string; readonly options?: Readonly<Record<string, string>> }>>;
+  /** The names of the groups params are folded in, by their English name. */
+  readonly groups?: Readonly<Record<string, string>>;
+}
+
+/** Every text of the interface. Those of the filters are in `filters`, by filter id, and come from the filters' schemas without it. */
 export interface EditorStrings {
   addEffect: string;
   export: string;
@@ -30,6 +38,11 @@ export interface EditorStrings {
   cropBottomRight: string;
   cropBottomLeft: string;
   cropFrame: string;
+  perspective: string;
+  perspectiveTopLeft: string;
+  perspectiveTopRight: string;
+  perspectiveBottomRight: string;
+  perspectiveBottomLeft: string;
   aspect: string;
   aspectFree: string;
   aspectOriginal: string;
@@ -52,6 +65,29 @@ export interface EditorStrings {
   brushSize: string;
   brushHardness: string;
   maskClear: string;
+  toolPaint: string;
+  toolRectangle: string;
+  toolEllipse: string;
+  toolLasso: string;
+  toolWand: string;
+  toolObject: string;
+  shapeHint: string;
+  wandHint: string;
+  objectHint: string;
+  objectNew: string;
+  wandTolerance: string;
+  wandContiguous: string;
+  maskRefine: string;
+  selecting: string;
+  filmStrip: string;
+  original: string;
+  toHere: string;
+  editStep: string;
+  lutFile: string;
+  lutFailed: string;
+  /** The groups of the effects menu, by category id. */
+  categories: Readonly<Record<string, string>>;
+  filters: Readonly<Record<string, FilterStrings>>;
 }
 
 export const DEFAULT_STRINGS: EditorStrings = {
@@ -85,6 +121,11 @@ export const DEFAULT_STRINGS: EditorStrings = {
   cropBottomRight: 'Crop: bottom right corner',
   cropBottomLeft: 'Crop: bottom left corner',
   cropFrame: 'Crop: frame',
+  perspective: 'Perspective on the picture',
+  perspectiveTopLeft: 'Perspective: top left corner',
+  perspectiveTopRight: 'Perspective: top right corner',
+  perspectiveBottomRight: 'Perspective: bottom right corner',
+  perspectiveBottomLeft: 'Perspective: bottom left corner',
   aspect: 'Proportions',
   aspectFree: 'Free',
   aspectOriginal: 'Original',
@@ -107,4 +148,26 @@ export const DEFAULT_STRINGS: EditorStrings = {
   brushSize: 'Brush size',
   brushHardness: 'Brush hardness',
   maskClear: 'Clear',
+  toolPaint: 'Paint',
+  toolRectangle: 'Rectangle',
+  toolEllipse: 'Ellipse',
+  toolLasso: 'Lasso',
+  toolWand: 'Wand',
+  toolObject: 'Object',
+  shapeHint: 'Drag on the picture to select; with Alt, to take away.',
+  wandHint: 'Click a colour to select what looks alike; with Alt, to take it away.',
+  objectHint: 'Click an object to select it; with Alt, to leave a part out.',
+  objectNew: 'New object',
+  wandTolerance: 'Tolerance',
+  wandContiguous: 'Connected area only',
+  maskRefine: 'Refine edges',
+  selecting: 'Selecting…',
+  filmStrip: 'Film strip',
+  original: 'Original',
+  toHere: 'Up to here',
+  editStep: 'Edit',
+  lutFile: 'Load a LUT file (.cube, .3dl, HaldCLUT)',
+  lutFailed: 'Could not read',
+  categories: { adjust: 'Adjust', look: 'Look', classic: 'Classic', stylize: 'Stylize' },
+  filters: {},
 };

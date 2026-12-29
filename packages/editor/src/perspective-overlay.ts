@@ -1,5 +1,5 @@
 import { validateGeometry, IDENTITY_GEOMETRY, type Vec2 } from '@rullino/core';
-import { makeDraggable } from '@rullino/editor/internal';
+import { makeDraggable, makeNudgeable } from './drag';
 
 // On-image perspective editing: four handles (top-left, top-right, bottom-right, bottom-left)
 // placed on the corners of something that should be rectangular; on Done that quadrilateral fills
@@ -24,7 +24,12 @@ const convex = (q: Quad) => {
   }
 };
 
-export function createPerspectiveOverlay(svg: SVGSVGElement, onChange: (quad: Quad) => void): PerspectiveOverlay {
+export type PerspectiveHandle = 'tl' | 'tr' | 'br' | 'bl';
+const HANDLES = ['tl', 'tr', 'br', 'bl'] as const;
+const LABELS: Record<PerspectiveHandle, string> = { tl: 'Perspective: top left corner', tr: 'Perspective: top right corner', br: 'Perspective: bottom right corner', bl: 'Perspective: bottom left corner' };
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+export function createPerspectiveOverlay(svg: SVGSVGElement, onChange: (quad: Quad) => void, label: (handle: PerspectiveHandle) => string = (h) => LABELS[h]): PerspectiveOverlay {
   let quad: Quad = UNIT_QUAD;
   let size: [number, number] = [1, 1];
   const outline = document.createElementNS(NS, 'polygon');
@@ -33,14 +38,16 @@ export function createPerspectiveOverlay(svg: SVGSVGElement, onChange: (quad: Qu
     const c = document.createElementNS(NS, 'circle');
     c.setAttribute('class', 'mask-handle');
     c.dataset.handle = `p${i}`;
-    makeDraggable(c, svg, () => (u, v) => {
-      const p: Vec2 = [Math.min(1, Math.max(0, u)), Math.min(1, Math.max(0, v))];
+    const move = (u: number, v: number) => {
+      const p: Vec2 = [clamp01(u), clamp01(v)];
       const next = quad.map((q, j) => (j === i ? p : q)) as unknown as Quad;
       if (!convex(next)) return;
       quad = next;
       update();
       onChange(quad);
-    });
+    };
+    makeDraggable(c, svg, () => move);
+    makeNudgeable(c, label(HANDLES[i]!), (du, dv) => move(quad[i]![0] + du, quad[i]![1] + dv));
     return c;
   });
   const update = () => {

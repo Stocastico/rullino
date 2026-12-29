@@ -1,20 +1,53 @@
-import type { Filter } from '@rullino/core';
-import { SELECTION, type ChainState } from './chain-ui';
+// The steps of an edit as a strip of frames, each showing the picture after that step. A view: every
+// edit goes through the handlers, and the page gives the state and the thumbnails back.
+
+export interface StripState {
+  readonly steps: readonly { readonly uid: string; readonly label: string; readonly enabled: boolean }[];
+  /** The uid of the selected step. */
+  readonly selected?: string | undefined;
+  /** The frame of the shared selection, shown with `selectArea`: whether it is the one being edited, and whether there is one. */
+  readonly area?: { readonly selected: boolean; readonly set: boolean };
+}
+
+export interface StripTexts {
+  readonly original: string;
+  readonly steps: string;
+  readonly empty: string;
+  readonly toHere: string;
+  /** Must contain `toHere`: a button's name has to include the text it shows. */
+  readonly showUpTo: (label: string) => string;
+  readonly enable: (label: string) => string;
+  readonly edit: (label: string) => string;
+  readonly remove: (label: string) => string;
+}
+
+const TEXTS: StripTexts = {
+  original: 'Original',
+  steps: 'Steps',
+  empty: 'Add an effect to start a chain: press Ctrl+K or the plus button.',
+  toHere: 'to here',
+  showUpTo: (l) => `Show the photo up to here: ${l}`,
+  enable: (l) => `Enable ${l}`,
+  edit: (l) => `Edit ${l}`,
+  remove: (l) => `Remove ${l}`,
+};
 
 export interface FilmStripHandlers {
-  /** A step's uid, or SELECTION. */
   select(uid: string): void;
   toggle(uid: string, enabled: boolean): void;
   remove(uid: string): void;
   /** Moves the step at `from` so that it ends up at index `to`. */
   move(from: number, to: number): void;
-  add(): void;
+  /** Shows an add button at the end. */
+  add?(): void;
+  /** Shows a frame for the area shared by the steps, after the original. */
+  selectArea?(): void;
   /** Show the photo as it is after this step (undefined: show everything again). */
   solo(uid: string | undefined): void;
 }
 
 export interface FilmStrip {
-  set(state: ChainState): void;
+  set(state: StripState): void;
   /** The image after each step (by uid), and the original; frames without one stay empty. */
   setThumbnails(original: ImageData | undefined, byUid: ReadonlyMap<string, ImageData>): void;
   setSolo(uid: string | undefined): void;
@@ -44,14 +77,9 @@ function paint(canvas: HTMLCanvasElement, image: ImageData | undefined): void {
   canvas.dataset.ready = '';
 }
 
-/**
- * The chain as a strip of frames, one per step, each showing the picture after that step: the
- * original first, then the selection, the steps in order and an add button. A view over
- * `ChainState`; every edit goes through the handlers.
- */
-export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>[], handlers: FilmStripHandlers): FilmStrip {
-  const byId = new Map(filters.map((f) => [f.id, f]));
-  let state: ChainState = { steps: [], selected: undefined };
+/** Fills `root` with the strip: the original first, then the shared area, the steps in order and an add button. */
+export function createFilmStrip(root: HTMLElement, handlers: FilmStripHandlers, texts: StripTexts = TEXTS): FilmStrip {
+  let state: StripState = { steps: [] };
   let original: ImageData | undefined;
   let thumbs: ReadonlyMap<string, ImageData> = new Map();
   let soloUid: string | undefined;
@@ -62,23 +90,23 @@ export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>
   const originalFrame = el('div', 'frame frame-original');
   originalFrame.dataset.original = '';
   const originalCanvas = el('canvas');
-  originalFrame.append(originalCanvas, el('span', 'frame-name', 'Original'));
+  originalFrame.append(originalCanvas, el('span', 'frame-name', texts.original));
 
   const selectionFrame = el('div', 'frame frame-selection');
   selectionFrame.dataset.selection = '';
   const selectionButton = button('Selection', 'select', 'Choose the area effects act on', 'step-title');
-  selectionButton.addEventListener('click', () => handlers.select(SELECTION));
+  selectionButton.addEventListener('click', () => handlers.selectArea?.());
   const selectionSummary = el('small');
   selectionFrame.append(selectionButton, selectionSummary);
 
   const list = el('ol', 'strip-list');
-  list.setAttribute('aria-label', 'Steps');
-  const empty = el('p', 'strip-empty', 'Add an effect to start a chain: press Ctrl+K or the plus button.');
+  list.setAttribute('aria-label', texts.steps);
+  const empty = el('p', 'strip-empty', texts.empty);
   const addFrame = el('div', 'frame frame-add');
   const add = button('+', 'add', 'Add an effect (Ctrl+K)');
   addFrame.append(add, el('span', 'frame-name', 'Add effect'));
-  add.addEventListener('click', () => handlers.add());
-  root.append(originalFrame, selectionFrame, list, addFrame);
+  add.addEventListener('click', () => handlers.add?.());
+  root.append(originalFrame, ...(handlers.selectArea ? [selectionFrame] : []), list, ...(handlers.add ? [addFrame] : []));
 
   const frameAt = (i: number) => list.children[i] as HTMLElement | undefined;
   /** Where a drop at clientX lands: before or after the frame it is over. */
@@ -104,7 +132,6 @@ export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>
   function draw(): void {
     list.replaceChildren();
     state.steps.forEach((step, i) => {
-      const filter = byId.get(step.filterId)!;
       const frame = el('li', 'frame');
       frame.dataset.step = step.uid;
       frame.draggable = true;
@@ -115,12 +142,11 @@ export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>
       paint(canvas, thumbs.get(step.uid));
       canvas.addEventListener('click', () => handlers.select(step.uid));
 
-      const toggle = Object.assign(el('input'), { type: 'checkbox', checked: step.enabled, title: 'Enabled' });
+      const toggle = Object.assign(el('input'), { type: 'checkbox', checked: step.enabled, title: texts.enable(step.label) });
       toggle.dataset.action = 'toggle';
-      toggle.setAttribute('aria-label', `Enable ${filter.label}`);
+      toggle.setAttribute('aria-label', texts.enable(step.label));
       toggle.addEventListener('change', () => handlers.toggle(step.uid, toggle.checked));
-      const title = button(filter.label, 'select', `Edit ${filter.label}`, 'step-title');
-      title.textContent = filter.label;
+      const title = button(step.label, 'select', texts.edit(step.label), 'step-title');
       title.addEventListener('click', () => handlers.select(step.uid));
       title.addEventListener('keydown', (e) => {
         if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
@@ -131,12 +157,13 @@ export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>
         // The frame is rebuilt: keep the keyboard on the step that moved.
         queueMicrotask(() => (frameAt(to)?.querySelector('.step-title') as HTMLElement | null)?.focus());
       });
-      const solo = button('to here', 'solo', `Show the photo up to ${filter.label}`, 'frame-tool');
+      const solo = button(texts.toHere, 'solo', texts.showUpTo(step.label), 'frame-tool');
       solo.setAttribute('aria-pressed', String(soloUid === step.uid));
       solo.addEventListener('click', () => handlers.solo(soloUid === step.uid ? undefined : step.uid));
-      const remove = button('✕', 'remove', `Remove ${filter.label}`, 'frame-tool');
+      const remove = button('✕', 'remove', texts.remove(step.label), 'frame-tool');
       remove.addEventListener('click', () => handlers.remove(step.uid));
 
+      for (const b of [toggle, title, solo, remove]) b.id = `frame-${step.uid}-${b.dataset.action}`; // for pages that draw it again and keep the focus
       frame.append(canvas, el('div', 'frame-bar'), el('div', 'frame-tools'));
       frame.children[1]!.append(toggle, title);
       frame.children[2]!.append(solo, remove);
@@ -173,8 +200,8 @@ export function createFilmStrip(root: HTMLElement, filters: readonly Filter<any>
     markSolo();
     empty.hidden = state.steps.length > 0;
     if (!empty.isConnected) root.append(empty);
-    selectionFrame.classList.toggle('selected', state.selected === SELECTION);
-    selectionSummary.textContent = state.selection ? 'set' : 'whole image';
+    selectionFrame.classList.toggle('selected', state.area?.selected === true);
+    selectionSummary.textContent = state.area?.set ? 'set' : 'whole image';
   }
 
   return {

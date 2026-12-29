@@ -5,22 +5,28 @@
 // `change` ({ document }) after each edit, `export` ({ blob }) when the Export button is pressed.
 // Style it with the --rullino-* custom properties and the ::part() names (see the README); replace
 // its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
-// `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts` and `mask-overlay.ts` the
-// handles on the picture; this file ties them to the model, the history and the renderer.
-import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type Mask } from '@rullino/core';
+// `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts`, `perspective-overlay.ts`
+// and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
+import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Lut, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { createRenderer, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
 import { el } from './dom';
+import { createFilmStrip, type FilmStrip } from './film-strip';
 import { History } from './history';
 import { section, stepControls, type InspectorHost } from './inspector';
 import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
-import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type ModelStep } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, placeStep, removeStep, resolveLut, setEnabled, setGeometry, setMask, setParam, toDocument, type EditorModel, type LutLibrary, type ModelStep } from './model';
 import { aspectRatio, brushRaster, frameSize, geometryPanel, maskPanel, newMask, type Aspect, type Brush } from './panels';
 import { DEFAULT_STRINGS, type EditorStrings } from './strings';
+import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './perspective-overlay';
+import { readLutFile } from './lut-file';
+import { refineEdges, wandMask } from './mask-tools';
 import { STYLE } from './style';
 
 const PREVIEW_SIDE = 960;
+/** The longer side of the film strip's frames. */
+const FRAME_SIDE = 160;
 
 async function toImageData(input: ImageData | ImageBitmap | Blob): Promise<ImageData> {
   if (input instanceof ImageData) return input;
@@ -44,7 +50,7 @@ function shrink(image: ImageData, side: number): { image: ImageData; scale: numb
 }
 
 /** What is being edited on the picture. */
-type OnPicture = { readonly kind: 'crop' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
+type OnPicture = { readonly kind: 'crop' | 'perspective' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
 
 const overlaySvg = (name: string) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -56,6 +62,8 @@ const overlaySvg = (name: string) => {
 export function defineRullinoEditor(tag = 'rullino-editor'): void {
   if (customElements.get(tag)) return;
   customElements.define(tag, class RullinoEditorElement extends HTMLElement implements RullinoEditor {
+    static observedAttributes = ['film-strip'];
+
     #root = this.attachShadow({ mode: 'open' });
     /** What is on screen; `#history` gets it when the gesture that is changing it ends. */
     #model: EditorModel = emptyModel();
@@ -63,6 +71,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #source: ImageData | undefined;
     #preview: { image: ImageData; scale: number } | undefined;
     #strings: EditorStrings = DEFAULT_STRINGS;
+    #luts: LutLibrary = {};
     #renderer: Promise<Renderer> | undefined;
     #pending: Promise<unknown> = Promise.resolve();
     #dirty = false;
@@ -74,7 +83,23 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #comparing = false;
     #onPicture: OnPicture;
     #aspect: Aspect = 'free';
-    #brush: Brush = { erase: false, radius: 0.05, hardness: 0.5 };
+    #brush: Brush = { tool: 'paint', radius: 0.05, hardness: 0.5, tolerance: 0.1, contiguous: true };
+    /** Selections that need the picture run one after another, each from the mask the previous one left. */
+    #selections: Promise<unknown> = Promise.resolve();
+    /** Changes with the document: a selection started in the previous one is dropped (steps are numbered from 1 again). */
+    #edition = 0;
+    #framed: { source: ImageData; geometry: Geometry | undefined; image: Promise<LinearImage> } | undefined;
+    #selectObject: ObjectSelection | undefined;
+    /** The object being selected: each click refines it, from the mask as it was before (`base`), until the mask changes otherwise. */
+    #object: { base: RasterMaskData; result: Mask; points: ObjectPoint[] } | undefined;
+    /** The film strip, while the attribute asks for it. */
+    #strip: { readonly root: HTMLElement; readonly view: FilmStrip } | undefined;
+    /** The strip's frames lag behind the edit (they wait for the end of a drag). */
+    #framesDirty = false;
+    /** The step the strip marks. */
+    #selected: number | undefined;
+    /** View only: the picture is shown up to this step. */
+    #upTo: number | undefined;
     #open = new Set<string>();
     #curveTab = new Map<number, string>();
 
@@ -91,12 +116,17 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       (crop) => this.#dragged(setGeometry(this.#model, { ...this.#geometry, crop })),
       (h) => this.#strings[({ body: 'cropFrame', tl: 'cropTopLeft', tr: 'cropTopRight', br: 'cropBottomRight', bl: 'cropBottomLeft' } as const)[h]],
     );
+    #perspective: PerspectiveOverlay = createPerspectiveOverlay(
+      this.#cropSvg, // one of the two at a time
+      (perspective) => this.#dragged(setGeometry(this.#model, { ...this.#geometry, perspective })),
+      (h) => this.#strings[({ tl: 'perspectiveTopLeft', tr: 'perspectiveTopRight', br: 'perspectiveBottomRight', bl: 'perspectiveBottomLeft' } as const)[h]],
+    );
     #mask: MaskOverlay = createMaskOverlay(this.#maskSvg, (mask) => this.#onPicture?.kind === 'mask' && this.#dragged(setMask(this.#model, this.#onPicture.uid, mask)), () => {}, {
-      tool: () => (this.#brush.erase ? 'erase' : 'paint'),
-      brush: () => this.#brush,
-      wand() {},
-      object() {},
-      fit: (m) => ({ ...m, raster: resampleRaster(m.raster, ...brushRaster(this.#geometry, ...this.#size!)) }),
+      tool: () => this.#brush.tool,
+      brush: () => ({ radius: this.#brush.radius, hardness: this.#brush.hardness, erase: this.#brush.tool === 'erase' }),
+      wand: (uv, subtract) => this.#select((mask, image) => wandMask(mask, image, uv, this.#brush, subtract)),
+      object: (uv, subtract) => this.#select((mask, image) => this.#objectAt(mask, image, uv, subtract)),
+      fit: (m) => this.#fit(m),
       label: (h) => this.#strings[({ from: 'maskStart', to: 'maskEnd', center: 'maskCenter', rx: 'maskWidth', ry: 'maskHeight' } as const)[h]],
     });
 
@@ -119,6 +149,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (src && !this.#source) void this.#load(fetch(src).then((r) => r.blob()));
     }
 
+    attributeChangedCallback() {
+      this.#makeStrip();
+      if (this.#root.childElementCount > 0) this.#build();
+    }
+
     /** Gives the GPU back once the element has left the page (not when it only moves within it). */
     disconnectedCallback() {
       void this.whenRendered().then(() => {
@@ -133,16 +168,18 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
     set strings(s: Partial<EditorStrings>) {
       this.#strings = { ...DEFAULT_STRINGS, ...s };
+      this.#makeStrip();
       this.#build();
     }
 
     get document() {
-      return toDocument(this.#model);
+      return toDocument(this.#model, this.#luts);
     }
     set document(doc: unknown) {
-      this.#model = fromDocument(doc); // throws on a bad document: the current edit stays
+      this.#model = fromDocument(doc, this.#luts); // throws on a bad document: the current edit stays
+      this.#edition++;
       this.#history = new History(this.#model); // the page's doing, not the user's: nothing to undo
-      this.#onPicture = undefined;
+      this.#onPicture = this.#upTo = this.#selected = undefined;
       this.#untold = false;
       this.#build();
       this.#schedule();
@@ -150,6 +187,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     set image(input: ImageData | ImageBitmap | Blob) {
       void this.#load(Promise.resolve(input));
+    }
+
+    get selectObject(): ObjectSelection | undefined {
+      return this.#selectObject;
+    }
+    set selectObject(f: ObjectSelection | undefined) {
+      this.#selectObject = f;
+      if (!f && this.#brush.tool === 'object') this.#brush.tool = 'paint';
+      this.#build();
     }
 
     async whenRendered(): Promise<void> {
@@ -161,7 +207,20 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     }
 
     addStep(filter: string) {
+      this.#selected = this.#model.next;
       this.#edit(addStep(this.#model, filter));
+    }
+
+    get luts(): LutLibrary {
+      return this.#luts;
+    }
+
+    addLut(name: string, lut: Lut) {
+      if (name.startsWith('look:')) throw new Error(`"${name}": names in look: are the looks' own`);
+      // The steps hold the table itself: under a second one the name would no longer be theirs.
+      if (Object.hasOwn(this.#luts, name) && this.#luts[name] !== lut) throw new Error(`"${name}" is another LUT already`);
+      this.#luts = { ...this.#luts, [name]: lut };
+      this.#build();
     }
 
     undo() {
@@ -188,6 +247,10 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         this.#schedule();
       });
       this.#track(done.catch((e) => this.#fail(e)));
+    }
+
+    #createRenderer(): Promise<Renderer> {
+      return createRenderer({ resolveLut: (ref) => resolveLut(ref, this.#luts) });
     }
 
     #track(work: Promise<unknown>) {
@@ -235,7 +298,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     #tell() {
       this.#untold = false;
-      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model) }, bubbles: true, composed: true }));
+      this.dispatchEvent(new CustomEvent('change', { detail: { document: toDocument(this.#model, this.#luts) }, bubbles: true, composed: true }));
     }
 
     /** From a press inside the editor to its release anywhere. */
@@ -247,6 +310,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.removeEventListener(type, end);
         this.#gesture = false;
         this.#commit();
+        this.#drawFrames();
       };
       for (const t of targets) for (const type of ['pointerup', 'pointercancel']) t.addEventListener(type, end);
     }
@@ -272,26 +336,45 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     // ---- The picture.
 
-    /** What the preview shows: the edit, the original while comparing, the uncropped frame while cropping. */
+    /** What the preview shows: the edit (up to a step, if the strip says so), the original while comparing, the uncropped frame while cropping, the picture only turned while its corners are placed. */
     #shown() {
-      let m = this.#comparing ? { ...this.#model, steps: [] } : this.#model;
+      const last = this.#model.steps.findIndex((s) => s.uid === this.#upTo);
+      let m = this.#comparing ? { ...this.#model, steps: [] } : last < 0 ? this.#model : { ...this.#model, steps: this.#model.steps.slice(0, last + 1) };
       if (this.#onPicture?.kind === 'crop' && !this.#comparing) m = setGeometry(m, { ...this.#geometry, crop: IDENTITY_GEOMETRY.crop });
-      return toDocument(m);
+      if (this.#onPicture?.kind === 'perspective' && !this.#comparing) {
+        const { perspective: _, ...rest } = this.#geometry;
+        m = setGeometry(m, { ...rest, straighten: 0, crop: IDENTITY_GEOMETRY.crop });
+      }
+      return toDocument(m, this.#luts);
     }
 
     /** Renders the latest state; edits that arrive during a render coalesce into one more. */
     #schedule() {
-      this.#dirty = true;
+      this.#dirty = this.#framesDirty = true;
+      this.#run();
+    }
+
+    /** Draws the strip's frames if they lag behind. */
+    #drawFrames() {
+      if (this.#strip && this.#framesDirty) this.#run();
+    }
+
+    #run() {
       if (this.#running) return;
       this.#running = true;
       const run = async () => {
-        while (this.#dirty) {
+        for (;;) {
+          if (!this.#dirty) {
+            if (!this.#strip || !this.#framesDirty || this.#gesture || !this.#source) break;
+            await this.#renderFrames().catch((e) => this.#fail(e));
+            continue;
+          }
           this.#dirty = false;
           const preview = this.#preview;
           if (!preview) continue;
           this.#say(this.#strings.rendering);
           try {
-            const r = await (this.#renderer ??= createRenderer());
+            const r = await (this.#renderer ??= this.#createRenderer());
             const out = await r.pixels(preview.image, this.#shown(), { scale: preview.scale });
             this.#canvas.width = out.width;
             this.#canvas.height = out.height;
@@ -307,9 +390,128 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#track(run());
     }
 
+    /** The picture after each step, small; given up as soon as there is a newer edit to show. */
+    async #renderFrames() {
+      this.#framesDirty = false;
+      const model = this.#model;
+      const { width, height } = this.#geometry.crop;
+      // Shrunk before it is cropped, so a tight crop starts from a larger picture.
+      const small = shrink(this.#source!, Math.min(PREVIEW_SIDE, Math.ceil(FRAME_SIDE / Math.max(width, height))));
+      const r = await (this.#renderer ??= this.#createRenderer());
+      const frames: ImageData[] = [];
+      for (let n = 0; n <= model.steps.length; n++) {
+        if (this.#dirty) return;
+        frames.push(await r.pixels(small.image, toDocument({ ...model, steps: model.steps.slice(0, n) }, this.#luts), { scale: small.scale }));
+      }
+      this.#strip?.view.setThumbnails(frames[0], new Map(model.steps.map((s, i) => [String(s.uid), frames[i + 1]!])));
+    }
+
+    #makeStrip() {
+      this.#strip = undefined;
+      if (!this.hasAttribute('film-strip')) return;
+      const t = this.#strings;
+      const named = (text: string) => (label: string) => `${text}: ${label}`;
+      const root = el('div', { part: 'strip', attrs: { role: 'group', 'aria-label': t.filmStrip } });
+      const view = createFilmStrip(
+        root,
+        {
+          select: (uid) => {
+            this.#selected = Number(uid);
+            this.#showStrip();
+            const controls = this.#root.getElementById(`s${uid}-enabled`);
+            controls?.scrollIntoView({ block: 'nearest' });
+            controls?.focus({ preventScroll: true });
+          },
+          toggle: (uid, enabled) => this.#edit(setEnabled(this.#model, Number(uid), enabled)),
+          remove: (uid) => this.#edit(removeStep(this.#model, Number(uid))),
+          move: (from, to) => this.#edit(placeStep(this.#model, this.#model.steps[from]!.uid, to)),
+          solo: (uid) => {
+            this.#upTo = uid === undefined ? undefined : Number(uid);
+            this.#showStrip();
+            this.#schedule();
+          },
+        },
+        { original: t.original, steps: t.filmStrip, empty: t.noEffects, toHere: t.toHere, showUpTo: named(t.toHere), enable: named(t.enabled), edit: named(t.editStep), remove: named(t.remove) },
+      );
+      this.#strip = { root, view };
+      this.#framesDirty = true;
+      this.#drawFrames();
+    }
+
+    #showStrip() {
+      const { filters: texts } = this.#strings;
+      this.#strip?.view.set({
+        steps: this.#model.steps.map((s) => ({ uid: String(s.uid), label: texts[s.filter]?.label ?? filters.find((f) => f.id === s.filter)!.label, enabled: s.enabled })),
+        selected: String(this.#selected),
+      });
+      this.#strip?.view.setSolo(this.#upTo === undefined ? undefined : String(this.#upTo));
+    }
+
     #maskOnPicture(): Mask | undefined {
       const p = this.#onPicture;
       return p?.kind === 'mask' ? this.#model.steps.find((s) => s.uid === p.uid)?.mask : undefined;
+    }
+
+    /** A brush mask at the resolution of the picture as framed now. */
+    #fit(m: RasterMask): RasterMask {
+      const raster = resampleRaster(m.raster, ...brushRaster(this.#geometry, ...this.#size!));
+      return raster === m.raster ? m : { ...m, raster };
+    }
+
+    /** The original as framed, at the size of brush masks: what the wand and the like look at. */
+    async #framedOriginal(): Promise<LinearImage> {
+      const source = this.#source!;
+      const { geometry } = this.#model;
+      if (this.#framed?.source !== source || this.#framed.geometry !== geometry) {
+        const longSide = Math.max(...brushRaster(this.#geometry, source.width, source.height));
+        const document = toDocument({ steps: [], next: 1, ...(geometry ? { geometry } : {}), output: { longSide } });
+        const image = (this.#renderer ??= this.#createRenderer()).then((r) => r.apply(source, document));
+        this.#framed = { source, geometry, image };
+        image.catch(() => (this.#framed = undefined)); // tried again at the next click
+      }
+      return this.#framed.image;
+    }
+
+    /** Changes the brush mask on the picture by `f`; dropped if by then the mask is gone. */
+    #select(f: (mask: RasterMask, image: LinearImage) => RasterMask | Promise<RasterMask | undefined>) {
+      const step = this.#onPicture;
+      const edition = this.#edition;
+      if (step?.kind !== 'mask' || !this.#source) return;
+      const mask = () => {
+        const m = edition === this.#edition ? this.#model.steps.find((s) => s.uid === step.uid)?.mask : undefined;
+        return m?.kind === 'raster' ? m : undefined;
+      };
+      const job = this.#selections.then(async () => {
+        if (!mask()) return;
+        this.#say(this.#strings.selecting);
+        try {
+          const image = await this.#framedOriginal();
+          const from = mask();
+          if (!from) return;
+          const fitted = this.#fit(from);
+          // Turned or cropped meanwhile: the click was on another picture.
+          if (fitted.raster.width !== image.width || fitted.raster.height !== image.height) return;
+          const next = await f(fitted, image);
+          if (!next || mask() !== from) return;
+          this.#live(setMask(this.#model, step.uid, next));
+          if (!this.#gesture) this.#commit();
+        } catch (e) {
+          this.#fail(e);
+        }
+      });
+      this.#selections = job;
+      this.#track(job);
+    }
+
+    async #objectAt(mask: RasterMask, image: LinearImage, [x, y]: Vec2, subtract: boolean): Promise<RasterMask | undefined> {
+      const going = this.#object?.result === mask ? this.#object : undefined;
+      const base = going?.base ?? mask.raster;
+      const points = [...(going?.points ?? []), { x, y, positive: !subtract }];
+      const raster = await this.#selectObject?.({ image, base, points });
+      if (!raster) return undefined;
+      const result = { ...mask, raster };
+      this.#object = { base, result, points };
+      return result;
     }
 
     #showOverlays() {
@@ -317,14 +519,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (size && this.#onPicture?.kind === 'crop') {
         const frame = frameSize(this.#geometry, ...size);
         this.#crop.show(this.#geometry.crop, ...frame, aspectRatio(this.#aspect, frame));
-      } else this.#crop.hide();
+      } else if (size && this.#onPicture?.kind === 'perspective') this.#perspective.show(this.#geometry.perspective ?? UNIT_QUAD, this.#canvas.width, this.#canvas.height);
+      else this.#crop.hide();
       this.#mask.show(size && this.#maskOnPicture(), this.#canvas.width, this.#canvas.height);
     }
 
     async #export() {
       if (!this.#source) return;
-      const r = await (this.#renderer ??= createRenderer());
-      const blob = await r.render(this.#source, toDocument(this.#model));
+      const r = await (this.#renderer ??= this.#createRenderer());
+      const blob = await r.render(this.#source, toDocument(this.#model, this.#luts));
       this.dispatchEvent(new CustomEvent('export', { detail: { blob }, bubbles: true, composed: true }));
     }
 
@@ -348,9 +551,27 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         strings: this.#strings,
         open: this.#open,
         curveTab: this.#curveTab,
-        edits: (uid, key) => ({ live: (v) => this.#live(setParam(this.#model, uid, key, v)), commit: () => this.#commit() }),
-        dragged: (uid, key, v) => this.#dragged(setParam(this.#model, uid, key, v)),
+        luts: this.#luts,
+        loadLut: (uid, key, file) => this.#track(this.#loadLut(uid, key, file)),
+        edits: (uid, key) => ({ live: (v) => this.#live(setParam(this.#model, uid, key, v, this.#luts)), commit: () => this.#commit() }),
+        dragged: (uid, key, v) => this.#dragged(setParam(this.#model, uid, key, v, this.#luts)),
       };
+    }
+
+    /** A LUT file as a named LUT (`lut:<title>`, numbered when another has that name), chosen for the param. */
+    async #loadLut(uid: number, key: string, file: File) {
+      const edition = this.#edition;
+      try {
+        const lut = await readLutFile(file);
+        const title = `lut:${lut.title}`;
+        let name = title;
+        for (let i = 2; Object.hasOwn(this.#luts, name); i++) name = `${title} ${i}`;
+        this.#luts = { ...this.#luts, [name]: lut };
+        if (edition === this.#edition && this.#model.steps.some((s) => s.uid === uid)) this.#edit(setParam(this.#model, uid, key, name, this.#luts));
+        else this.#build();
+      } catch (e) {
+        this.#say(`${this.#strings.lutFailed} ${file.name}: ${(e as Error).message}`);
+      }
     }
 
     #geometrySection(): HTMLElement {
@@ -360,12 +581,12 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         get geometry() {
           return editor.#geometry;
         },
-        cropping: this.#onPicture?.kind === 'crop',
+        editing: this.#onPicture?.kind === 'mask' ? undefined : this.#onPicture?.kind,
         aspect: this.#aspect,
         size: this.#size,
         edits: { live: (g) => this.#live(setGeometry(this.#model, g)), commit: () => this.#commit() },
         set: (g) => this.#edit(setGeometry(this.#model, g)),
-        crop: (on) => this.#editOnPicture(on ? { kind: 'crop' } : undefined),
+        edit: (kind) => this.#editOnPicture(kind && { kind }),
         chooseAspect: (a) => {
           this.#aspect = a;
           this.#showOverlays();
@@ -398,6 +619,18 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           },
           set,
           edit: (on) => this.#editOnPicture(on ? { kind: 'mask', uid } : undefined),
+          objects: this.#selectObject !== undefined,
+          chooseTool: (tool) => {
+            this.#brush.tool = tool;
+            this.#object = undefined; // choosing the tool again starts another object
+            this.#onPicture = { kind: 'mask', uid }; // a tool is chosen to be used
+            this.#build();
+          },
+          refine: () => {
+            this.#onPicture = { kind: 'mask', uid };
+            this.#build();
+            this.#select(refineEdges);
+          },
         },
         uid,
       );
@@ -428,8 +661,8 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       const groups = new Map<string, HTMLOptGroupElement>();
       for (const f of availableFilters()) {
         let g = groups.get(f.category);
-        if (!g) groups.set(f.category, (g = el('optgroup', { label: f.category })));
-        g.append(el('option', { value: f.id }, f.label));
+        if (!g) groups.set(f.category, (g = el('optgroup', { label: t.categories[f.category] ?? DEFAULT_STRINGS.categories[f.category] ?? f.category })));
+        g.append(el('option', { value: f.id }, t.filters[f.id]?.label ?? f.label));
       }
       node.append(...groups.values());
       node.addEventListener('change', () => node.value && this.addStep(node.value));
@@ -440,7 +673,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #build() {
       const t = this.#strings;
       const focused = this.#root.activeElement?.id;
-      const labels = new Map(filters.map((f) => [f.id, f.label]));
+      const labels = new Map(filters.map((f) => [f.id, t.filters[f.id]?.label ?? f.label]));
       if (this.#onPicture?.kind === 'mask' && !this.#maskOnPicture()) this.#onPicture = undefined;
 
       this.#canvas.setAttribute('aria-label', t.preview);
@@ -457,7 +690,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         el(
           'div',
           { part: 'root' },
-          el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg),
+          el('div', { className: 'picture' }, el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg), ...(this.#strip ? [this.#strip.root] : [])),
           el(
             'div',
             { part: 'inspector' },
@@ -471,6 +704,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         ),
       );
       this.#refresh();
+      this.#showStrip();
       this.#showOverlays();
       if (focused) {
         const again = this.#root.getElementById(focused);
@@ -480,6 +714,19 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
   });
 }
 
+/** A point given for an object, normalised to the picture; `positive: false` leaves that part out. */
+export interface ObjectPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly positive: boolean;
+}
+
+/**
+ * Finds the object at `points` in `image` (the original as framed, linear and premultiplied) and
+ * answers with its mask added to `base`, at the same size; undefined selects nothing.
+ */
+export type ObjectSelection = (request: { readonly image: LinearImage; readonly base: RasterMaskData; readonly points: readonly ObjectPoint[] }) => Promise<RasterMaskData | undefined>;
+
 /** The element's public surface (what `document.querySelector('rullino-editor')` gives you). */
 export interface RullinoEditor extends HTMLElement {
   /** The edit document of what the user did; setting it replaces the edit (throws a `ParseError` on a bad one, the current edit stays). Version 3, one chain. */
@@ -488,6 +735,15 @@ export interface RullinoEditor extends HTMLElement {
   image: ImageData | ImageBitmap | Blob;
   /** Replaces the interface's texts (a partial object is merged over the English ones). */
   strings: EditorStrings | Partial<EditorStrings>;
+  /**
+   * The LUTs documents may name besides the looks: those given to `addLut` and the files the user loaded
+   * (`lut:<title>`). A document holds only the name: whoever renders it elsewhere needs these tables.
+   */
+  readonly luts: LutLibrary;
+  /** Adds a named LUT, before opening a document that uses it. A name keeps its table: throws for another one. */
+  addLut(name: string, lut: Lut): void;
+  /** Selects objects for a brush mask (e.g. with SAM of `@rullino/ml`). The Object tool is offered once this is set. */
+  selectObject: ObjectSelection | undefined;
   /** Resolves when the preview shows the latest state. */
   whenRendered(): Promise<void>;
   addStep(filter: string): void;
