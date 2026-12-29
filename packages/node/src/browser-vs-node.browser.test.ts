@@ -1,7 +1,7 @@
 import { applyEdit, createGpuContext, createImage, decodeSrgb8, IDENTITY_GEOMETRY, serializeChain, type LinearImage } from '@rullino/core';
 import { clahe, curves, exposure, filters, gaussianBlur, saturation, unsharpMask, vignette } from '@rullino/filters';
 import { lookEdit, lookLutRef, looks, resolveLookLut } from '@rullino/presets';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
 
 // The promise of PLAN §6b: an edit previewed in the browser renders the same on the server. The
@@ -56,8 +56,17 @@ const documents: [string, unknown][] = [
   ], { lutRef: lookLutRef }))],
 ];
 
-// Cold shader compilation on Dawn / lavapipe and SwiftShader: one image took 7.2 s of the 15 s default in CI (#100).
 describe('browser (Chromium WebGPU) vs Node (Dawn)', { timeout: 60_000 }, async () => {
+  // The cold start (loading the packages in Node, Dawn, every shader on both sides) in steps of their own: inside the
+  // first image's test it ran past 60 s in a full run on a busy machine, and nothing said which side was slow.
+  const small = createImage(16, 16);
+  beforeAll(async function startDawnInNode() {
+    await commands.renderOnDawn(documents.map(([, doc]) => doc), { width: 16, height: 16, data: Array.from(small.data) });
+  }, 180_000);
+  beforeAll(async function compileShadersInTheBrowser() {
+    for (const [, doc] of documents) await applyEdit(small, doc, { filters, resolveLut: resolveLookLut, gpu });
+  }, 180_000);
+
   const images: [string, LinearImage][] = [['river', await sample('river.jpg', 120)], ['still life', await sample('still-life.jpg', 120)], ['chart', chart()]];
 
   it.each(images)('%s: every document agrees within 4e-3 + 4e-3·|v|', async (_, image) => {
