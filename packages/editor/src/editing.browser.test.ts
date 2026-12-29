@@ -429,6 +429,38 @@ describe('masks', () => {
     expect(e.node().steps[0]!.mask).toBeUndefined();
   });
 
+  it('wand: without "connected area only" it also takes the same colour elsewhere', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    const img = picture();
+    for (let y = 0; y < 40; y++) img.data.set([160, 160, 160, 255], (y * 60 + 5) * 4); // a light stripe in the dark half
+    e.el.image = img;
+    e.input('#m1-kind', 'brush', ['change']);
+    e.click('#m1-tool-wand');
+    await e.el.whenRendered();
+    clickAt(e, 0.75, 0.5);
+    await e.el.whenRendered();
+    expect([e.pixel(5.5 / 60, 0.5), e.pixel(0.75, 0.5) !== 160]).toEqual([160, true]);
+    e.click('#m1-contiguous');
+    clickAt(e, 0.75, 0.5);
+    await e.el.whenRendered();
+    expect(e.pixel(5.5 / 60, 0.5)).not.toBe(160);
+  });
+
+  it('a shape whose drag is cancelled selects nothing', async () => {
+    const e = await make([{ filter: 'invert', params: {} }]);
+    e.input('#m1-kind', 'brush', ['change']);
+    e.click('#m1-tool-rect');
+    await e.el.whenRendered();
+    const svg = e.$<SVGSVGElement>('.mask-overlay');
+    const empty = e.node().steps[0]!.mask!.data;
+    const g = press(svg, ...at(svg, 0.1, 0.1));
+    g.move(...at(svg, 0.9, 0.9));
+    expect(svg.querySelector('.shape-preview')).not.toBeNull();
+    svg.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+    g.up();
+    expect([svg.querySelector('.shape-preview'), e.node().steps[0]!.mask!.data]).toEqual([null, empty]);
+  });
+
   it('object: offered once the page has a way, clicks refine one object, the tool again starts another', async () => {
     const e = await make([{ filter: 'invert', params: {} }]);
     e.input('#m1-kind', 'brush', ['change']);
@@ -438,6 +470,7 @@ describe('masks', () => {
       asked.push({ points, empty: base.data.every((v) => v === 0), size: [image.width, image.height, base.width, base.height] });
       return { ...base, data: base.data.map((v, i) => (i % base.width >= base.width / 2 ? 1 : v)) };
     };
+    expect(e.el.selectObject).toBeTypeOf('function');
     e.click('#m1-tool-object');
     await e.el.whenRendered();
     clickAt(e, 0.5, 0.5);
@@ -454,6 +487,8 @@ describe('masks', () => {
     clickAt(e, 0.5, 0.5);
     await e.el.whenRendered();
     expect(e.$('[part=status]').textContent).toMatch(/no model/);
+    e.el.selectObject = undefined; // the tool goes with it
+    expect(e.$('#m1-tool-paint').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('a selection that ends after the mask was changed, or after another document was opened, is dropped', async () => {
@@ -572,7 +607,7 @@ describe('the film strip', () => {
     const e = await make([{ filter: 'invert', params: {} }]);
     e.el.setAttribute('film-strip', '');
     e.el.strings = { original: 'Originale', toHere: 'Fin qui', filters: { invert: { label: 'Inverti' } } };
-    expect(e.$('[data-original]').textContent).toBe('Originale');
+    expect([e.$('[data-original]').textContent, e.el.strings.undo]).toEqual(['Originale', 'Undo']);
     expect(e.$('[data-action=solo]').getAttribute('aria-label')).toBe('Fin qui: Inverti');
     e.$('[data-action=toggle]').focus();
     e.$('[data-action=toggle]').click();

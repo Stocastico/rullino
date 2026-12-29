@@ -51,13 +51,14 @@ describe('film strip', () => {
   it('reports clicks: select, toggle, remove, add, selection', () => {
     const { root, calls, frames } = setup();
     frames()[2]!.querySelector<HTMLElement>('.step-title')!.click();
+    frames()[1]!.querySelector('canvas')!.click();
     const toggle = frames()[0]!.querySelector<HTMLInputElement>('[data-action=toggle]')!;
     toggle.checked = false;
     toggle.dispatchEvent(new Event('change'));
     frames()[1]!.querySelector<HTMLElement>('[data-action=remove]')!.click();
     root.querySelector<HTMLElement>('[data-action=add]')!.click();
     root.querySelector<HTMLElement>('[data-selection] [data-action=select]')!.click();
-    expect(calls).toEqual([['select', 'c'], ['toggle', 'a', false], ['remove', 'b'], ['add'], ['area']]);
+    expect(calls).toEqual([['select', 'c'], ['select', 'b'], ['toggle', 'a', false], ['remove', 'b'], ['add'], ['area']]);
   });
 
   it('solo: a frame asks to show the photo up to it, and asks to show everything again when pressed twice', () => {
