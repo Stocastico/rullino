@@ -15,8 +15,7 @@
     "exif",
     "icc",
     "color-management",
-    "ultra-hdr",
-    "sharp-alternative"
+    "ultra-hdr"
   ],
   "license": "MIT",
   "repository": {
