@@ -11,6 +11,14 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+### Added
+
+- **editor**: perspective corners on the picture; rectangle, ellipse, lasso, wand and *Refine edges* for brush masks, and an *Object* tool when the page sets `selectObject` (e.g. SAM from `@rullino/ml`); LUT files (`.cube`, `.3dl`, HaldCLUT) and named LUTs (`addLut`, `luts`); a film strip with the `film-strip` attribute; the filters' names, params, options and groups can be translated through `strings.filters` and `strings.categories` (#195). `setParam`, `paramValue`, `toDocument` and `fromDocument` take an optional list of LUTs.
+
+### Changed
+
+- **editor**: a full `EditorStrings` object needs the new texts (a partial one, as `strings` takes, does not).
+
 ## [0.10.0]
 
 Edits as files you can reuse: templates (an edit document with named variables, filled in from the command line or a CSV), sidecars next to the photos, `rullino watch` for a folder and `rullino diff` to compare two images. `<rullino-editor>` becomes a real editor (undo, crop, masks, curves, looks), `@rullino/mcp` (new) gives an AI assistant the `rullino` command over MCP, and eight more filters have a fast CPU path.

@@ -2,7 +2,7 @@
 
 > **Status: usable, still 0.x (#195).** Tested in Chromium, audited with axe in CI; what is missing is listed under *Not yet*. Expect the API to change between 0.x versions.
 
-`<rullino-editor>`: a framework-free custom element that edits an image with a [rullino](https://github.com/Stocastico/rullino) edit document. An inspector generated from the filters' schemas (sliders, switches, menus, colours, curves, kernels, looks), crop, rotation and masks edited on the picture, undo and compare, a live preview (WebGPU, or the CPU in a worker), and two events: `change` with the edit document, `export` with the encoded picture. The same document renders on the server with `@rullino/node`.
+`<rullino-editor>`: a framework-free custom element that edits an image with a [rullino](https://github.com/Stocastico/rullino) edit document. An inspector generated from the filters' schemas (sliders, switches, menus, colours, curves, kernels, looks and LUT files), crop, rotation, perspective and masks edited on the picture (gradients, brush, shapes, wand), an optional film strip, undo and compare, a live preview (WebGPU, or the CPU in a worker), and two events: `change` with the edit document, `export` with the encoded picture. The same document renders on the server with `@rullino/node`.
 
 ```ts
 import { defineRullinoEditor } from '@rullino/editor';
@@ -22,15 +22,34 @@ Or in HTML: `<rullino-editor src="/photo.jpg"></rullino-editor>`.
 | | |
 |---|---|
 | `image` | The picture (`ImageData`, `ImageBitmap` or `Blob`); the preview is drawn at up to 960 px, the export at full size. |
-| `document` | The edit document: reading gives version 3 (one chain), writing takes any version that is one chain, and throws a `ParseError` for a bad one, leaving the current edit alone. Whatever the inspector does not show (`output`, perspective) is kept and written back. Setting it starts a new undo history. |
-| `strings` | Replaces the interface's texts (`{ addEffect: 'Aggiungi un effetto' }`); anything left out stays English. |
+| `document` | The edit document: reading gives version 3 (one chain), writing takes any version that is one chain, and throws a `ParseError` for a bad one, leaving the current edit alone. Whatever the inspector does not show (`output`) is kept and written back. Setting it starts a new undo history. |
+| `strings` | Replaces the interface's texts (`{ addEffect: 'Aggiungi un effetto' }`); anything left out stays English. The filters' own texts are in `filters` and `categories`: `{ filters: { exposure: { label: 'Esposizione', params: { ev: { label: 'EV', description: '…' } } } } }` (`options` for menus, `groups` for folded params). |
+| `film-strip` | An attribute (none by default: it renders the edit once per step): a strip under the picture with a frame per step, showing the picture after it, to reorder by dragging or Alt+arrows and to show the picture up to a step. |
+| `addLut(name, lut)`, `luts` | LUTs documents may name besides the looks. The *LUT* filter also takes `.cube`, `.3dl` and HaldCLUT files, which join `luts` as `lut:<title>`. **A document holds the name, not the table**: keep the tables of `luts` and give them to whoever renders it (`resolveLut` of `@rullino/web` and `@rullino/node`). |
+| `selectObject` | A function that finds the object at some points; once set, brush masks offer an *Object* tool (see below). |
 | `whenRendered()` | A promise that resolves when the preview shows the latest state. |
 | `undo()`, `redo()` | What the buttons and Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y do. One drag is one step. |
 | `change`, `export` | Events (`detail.document`, `detail.blob`); they bubble and cross the shadow boundary. `change` fires while a slider or a handle moves, and once per brush stroke; not when the page sets `document`. |
 
-**Styling**: CSS custom properties (`--rullino-font`, `--rullino-text`, `--rullino-bg`, `--rullino-accent`, `--rullino-accent-text`, `--rullino-border`, `--rullino-control`, `--rullino-canvas`, `--rullino-muted`, `--rullino-radius`, `--rullino-gap`; it follows `prefers-color-scheme` by default) and `::part()` names: `root`, `stage`, `preview`, `inspector`, `toolbar`, `undo`, `redo`, `compare`, `geometry`, `add`, `steps`, `step`, `mask`, `move`, `remove`, `export`, `status`.
+**Styling**: CSS custom properties (`--rullino-font`, `--rullino-text`, `--rullino-bg`, `--rullino-accent`, `--rullino-accent-text`, `--rullino-border`, `--rullino-control`, `--rullino-canvas`, `--rullino-muted`, `--rullino-radius`, `--rullino-gap`; it follows `prefers-color-scheme` by default) and `::part()` names: `root`, `stage`, `preview`, `inspector`, `toolbar`, `undo`, `redo`, `compare`, `geometry`, `strip`, `add`, `steps`, `step`, `mask`, `move`, `remove`, `export`, `status`.
 
-**Accessibility**: every control has a label, the status line is a polite live region, focus is visible and stays where it was when the panels change, and the handles on the picture and the curve points move with the arrow keys (Shift for bigger steps). CI runs axe on the element with every kind of control on screen, light and dark. The brush needs a pointer. A manual audit with screen readers has not been done.
+**Accessibility**: every control has a label, the status line is a polite live region, focus is visible and stays where it was when the panels change, and the handles on the picture and the curve points move with the arrow keys (Shift for bigger steps). CI runs axe on the element with every kind of control on screen, light and dark. The brush, shapes, wand and object tools need a pointer. A manual audit with screen readers has not been done.
+
+**Selecting objects** needs a model, which the element does not carry; with SAM from `@rullino/ml`:
+
+```ts
+import type { RullinoEditor } from '@rullino/editor';
+import type { SamEmbedding, SamSegmenter } from '@rullino/ml';
+
+function selectObjects(editor: RullinoEditor, sam: SamSegmenter) { // from createSamSegmenter
+  const seen = new WeakMap<object, Promise<SamEmbedding>>(); // the slow part, once per picture: the element passes the same `image` while the framing is the same
+  editor.selectObject = async ({ image, base, points }) => {
+    if (!seen.has(image)) seen.set(image, sam.encode(image));
+    const { mask } = await sam.segment(await seen.get(image)!, points, base.width, base.height);
+    return { ...base, data: base.data.map((v, i) => Math.max(v, mask.data[i]!)) }; // added to what was selected before
+  };
+}
+```
 
 **In a framework**: it is a plain custom element, so set `image` and `document` as properties and listen to its events.
 
@@ -54,7 +73,24 @@ function Editor({ photo, onChange }: { photo: Blob; onChange: (document: unknown
 <rullino-editor :image.prop="photo" @change="(e) => save(e.detail.document)" />
 ```
 
-**Not yet**: LUT files (the *LUT* filter offers the built-in looks), perspective handles, the selection tools (wand, lasso, object), a film strip, translated filter names (they come from the schemas, in English), and the playground does not use the element itself yet, only its widgets.
+```svelte
+<!-- Svelte 5: properties and on* listeners go straight to a custom element -->
+<rullino-editor image={photo} onchange={(e) => save(e.detail.document)}></rullino-editor>
+```
+
+With **Konva**, let the element edit and `@rullino/konva` show the result on the stage:
+
+```ts
+import { attachEdit } from '@rullino/konva';
+import type { RullinoEditor } from '@rullino/editor';
+
+async function editNode(editor: RullinoEditor, node: Parameters<typeof attachEdit>[0]) { // a Konva.Image
+  const shown = await attachEdit(node);
+  editor.addEventListener('change', (e) => void shown.set((e as CustomEvent).detail.document));
+}
+```
+
+**Not yet**: the playground uses the element's widgets, not the element itself; tools that compute an image (removing an object, depth for the lens blur) are only in the playground, because a document cannot carry their result.
 
 The state lives in `model.ts` (exported: `addStep`, `setParam`, `setMask`, `setGeometry`, `moveStep`, `toDocument`, `fromDocument`, `controlsFor`…), which has no DOM, so another UI can reuse it.
 
