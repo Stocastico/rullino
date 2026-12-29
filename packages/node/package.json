@@ -1,6 +1,6 @@
 {
   "name": "@rullino/node",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Render rullino edit documents in Node, or from the command line: the same WebGPU shaders as the browser through Dawn, with a CPU fallback.",
   "keywords": [
     "webgpu",
@@ -15,8 +15,7 @@
     "exif",
     "icc",
     "color-management",
-    "ultra-hdr",
-    "sharp-alternative"
+    "ultra-hdr"
   ],
   "license": "MIT",
   "repository": {
@@ -72,7 +71,7 @@
     }
   },
   "devDependencies": {
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "webgpu": "0.6.2"
   },
   "scripts": {
