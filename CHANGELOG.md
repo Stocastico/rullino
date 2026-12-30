@@ -11,6 +11,12 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+## [0.11.0]
+
+Object removal downloads its model again (**if you use it, upgrade: 0.10.0 and earlier get a 404**), and `<rullino-editor>` gains perspective, selection tools, LUT files, a film strip and translated filters.
+
+**Before you upgrade**: documents written by 0.10 render as before. If you build a full `EditorStrings` object in `@rullino/editor`, it needs the new texts; the partial object that `strings` takes does not.
+
 ### Added
 
 - **editor**: perspective corners on the picture; rectangle, ellipse, lasso, wand and *Refine edges* for brush masks, and an *Object* tool when the page sets `selectObject` (e.g. SAM from `@rullino/ml`); LUT files (`.cube`, `.3dl`, HaldCLUT) and named LUTs (`addLut`, `luts`); a film strip with the `film-strip` attribute; the filters' names, params, options and groups can be translated through `strings.filters` and `strings.categories` (#195). `setParam`, `paramValue`, `toDocument` and `fromDocument` take an optional list of LUTs.

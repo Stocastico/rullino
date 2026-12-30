@@ -1,6 +1,6 @@
 {
   "name": "@rullino/mcp",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "A local MCP (Model Context Protocol) server over the rullino command: render edit documents onto photos, validate, list looks, read photo metadata. stdio, no network.",
   "keywords": [
     "mcp",
