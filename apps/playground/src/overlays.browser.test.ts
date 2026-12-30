@@ -1,7 +1,7 @@
 import { IDENTITY_GEOMETRY, type Geometry } from '@rullino/core';
 import { describe, expect, it } from 'vitest';
 import { renderGeometryControls, type Aspect, type EditMode } from './geometry-ui';
-import { drawHistogram } from './histogram-view';
+import { drawHistogram } from '@rullino/editor/internal';
 
 describe('drawHistogram', () => {
   it('sizes the canvas, draws the channels and records the mean luminosity', () => {

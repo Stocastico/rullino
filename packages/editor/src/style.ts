@@ -20,6 +20,13 @@ export const STYLE = `
 [part~="root"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 20rem); gap: var(--rullino-gap, 1rem); align-items: start; }
 @media (max-width: 40rem) { [part~="root"] { grid-template-columns: minmax(0, 1fr); } }
 [part~="stage"] { position: relative; width: fit-content; max-width: 100%; }
+[part~="stage"] { transform-origin: 0 0; touch-action: pan-x pan-y; }
+[part~="stage"].zoomed { touch-action: none; }
+[part~="stage"].panning, [part~="stage"].panning * { cursor: grab !important; }
+[part~="stage"].pixelated canvas { image-rendering: pixelated; }
+[part~="viewport"] { width: fit-content; max-width: 100%; border-radius: var(--_radius); }
+[part~="viewport"].clipped { overflow: hidden; }
+[part~="viewport"]:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
 canvas { display: block; max-width: 100%; height: auto; background: var(--_canvas); border-radius: var(--_radius); }
 [part~="inspector"] { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 select, button, input { font: inherit; color: inherit; }
@@ -55,6 +62,11 @@ details details, li > details { margin-top: .4rem; }
 .curve-line { fill: none; stroke: var(--_accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .curve-point { fill: var(--_bg); stroke: var(--_text); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: grab; }
 .curve-point:focus { outline: none; stroke: var(--_accent); stroke-width: 3; }
+.before { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(0 calc(100% - var(--split)) 0 0); pointer-events: none; }
+.split-line { position: absolute; top: 0; bottom: 0; left: var(--split); width: calc(24px / var(--zoom, 1)); transform: translateX(-50%); cursor: ew-resize; touch-action: none; outline: none; }
+.split-line::before { content: ''; position: absolute; inset: 0 calc(50% - 1px / var(--zoom, 1)); background: #fff; box-shadow: 0 0 calc(2px / var(--zoom, 1)) rgb(0 0 0 / .9); }
+.split-line:focus-visible::before { background: var(--_accent); inset: 0 calc(50% - 2px / var(--zoom, 1)); }
+[part~="histogram"] { width: 100%; height: 80px; background: #1b1d24; image-rendering: pixelated; }
 .overlay { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .mask-overlay { overflow: hidden; }
 .mask-handle { r: calc(7px * var(--px, 1)); fill: rgb(255 255 255 / .9); stroke: rgb(0 0 0 / .7); stroke-width: calc(1.5px * var(--px, 1)); pointer-events: all; cursor: grab; touch-action: none; }

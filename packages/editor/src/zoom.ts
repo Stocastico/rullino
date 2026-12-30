@@ -1,4 +1,4 @@
-import { capture } from '@rullino/editor/internal';
+import { capture } from './drag';
 
 // Zoom and pan of the image stage: a CSS transform `translate(x, y) scale(zoom)` (origin top
 // left) on the stage, inside a viewport that clips it. Zoom 1 is "fit". Every on-image editor maps
@@ -15,6 +15,8 @@ export interface View {
 
 export const FIT: View = { zoom: 1, x: 0, y: 0 };
 export const MAX_ZOOM = 32;
+/** What one press of a zoom button or key multiplies by. */
+export const ZOOM_STEP = Math.SQRT2;
 
 /** Keeps the stage covering its fit box: no empty space shows at the edges. */
 export function clampView(v: View, w: number, h: number): View {
@@ -37,12 +39,15 @@ export interface ZoomController {
   set(view: View): void;
   /** Zooms about the centre of the visible part of the stage. */
   zoomBy(factor: number): void;
+  /** Moves the stage by CSS pixels. */
+  panBy(dx: number, dy: number): void;
 }
 
-const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && ['text', 'number', 'search'].includes(t.type)));
+/** Whether a control makes something of the Space key: types it, or is pressed by it. */
+const usesSpace = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t.matches('textarea, select, button, summary, input:not([type=range])'));
 
-export function attachZoom(viewport: HTMLElement, stage: HTMLElement, onChange: (v: View) => void): ZoomController {
+/** `keys`: where a press of Space counts (the page by default; an embedded editor gives its own root). */
+export function attachZoom(viewport: HTMLElement, stage: HTMLElement, onChange: (v: View) => void, keys: EventTarget = window): ZoomController {
   let view = FIT;
   const size = () => [stage.offsetWidth, stage.offsetHeight] as const;
   const apply = (next: View) => {
@@ -76,16 +81,19 @@ export function attachZoom(viewport: HTMLElement, stage: HTMLElement, onChange: 
   // Space + drag and middle-button drag pan; two touches pan and pinch. Listening in the capture
   // phase lets these gestures take over before the split handle, brush or crop handles see them.
   let space = false;
-  window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || isTyping(e.target) || e.target instanceof HTMLButtonElement) return;
-    e.preventDefault();
-    space = true;
-    stage.classList.add('panning');
-  });
-  window.addEventListener('keyup', (e) => {
+  const released = (e: KeyboardEvent) => {
     if (e.code !== 'Space') return;
     space = false;
     stage.classList.remove('panning');
+    window.removeEventListener('keyup', released);
+  };
+  keys.addEventListener('keydown', (event) => {
+    const e = event as KeyboardEvent;
+    if (e.code !== 'Space' || usesSpace(e.target) || view.zoom === 1) return;
+    e.preventDefault();
+    space = true;
+    stage.classList.add('panning');
+    window.addEventListener('keyup', released); // only while it is held: `keys` may leave the page
   });
 
   const touches = new Map<number, [number, number]>();
@@ -154,6 +162,7 @@ export function attachZoom(viewport: HTMLElement, stage: HTMLElement, onChange: 
       return view;
     },
     set: apply,
+    panBy: (dx, dy) => apply(panBy(view, dx, dy, ...size())),
     zoomBy(factor) {
       // The centre of what is visible of the stage.
       const vr = viewport.getBoundingClientRect();
