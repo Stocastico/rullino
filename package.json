@@ -20,7 +20,7 @@
     "test:fuzz": "node scripts/fuzz.mjs",
     "test:engines": "vitest run --project engines",
     "test:e2e:cpu": "pnpm --filter @rullino/playground smoke:cpu",
-    "test:e2e:ml": "node scripts/fetch-models.mjs && pnpm --filter @rullino/playground smoke:ml",
+    "test:e2e:ml": "node scripts/fetch-models.mjs && pnpm --filter @rullino/playground smoke:ml && node scripts/smoke-editor-example.mjs",
     "bench": "vitest run --project bench && node scripts/fs.mjs cat packages/filters/bench/results.txt",
     "report:parity": "vitest run --project report && node scripts/fs.mjs cat packages/filters/report/parity-report.md",
     "bench:cpu": "node scripts/bench-cpu.mjs",
