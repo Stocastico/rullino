@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attachZoom, FIT, updateHandleScale, type View } from './zoom';
-import { press } from '../../../packages/editor/src/test-utils';
+import { attachZoom, FIT, updateHandleScale, type View, type ZoomController } from './zoom';
+import { press } from './test-utils';
+
+/** They listen on the window for good, as in a page: each test starts with the others at rest. */
+const zooms: ZoomController[] = [];
 
 function setup() {
   const viewport = document.createElement('div');
@@ -11,11 +14,13 @@ function setup() {
   document.body.append(viewport);
   const views: View[] = [];
   const zoom = attachZoom(viewport, stage, (v) => views.push(v));
+  zooms.push(zoom);
   const wheel = (init: WheelEventInit) => viewport.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }));
   return { viewport, stage, zoom, views, wheel };
 }
 
 afterEach(() => {
+  for (const z of zooms.splice(0)) z.set(FIT);
   document.body.replaceChildren();
   window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
 });
@@ -90,6 +95,40 @@ describe('attachZoom', () => {
     t('pointerup', 1, 180);
     t('pointermove', 1, 300);
     expect(zoom.view.zoom).toBeCloseTo(2, 6);
+  });
+});
+
+describe('the Space key', () => {
+  const space = (target: EventTarget) => target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true }));
+
+  it('is left to the page when there is nothing to pan, and to the controls that use it', () => {
+    const { stage, zoom } = setup();
+    expect(space(window)).toBe(true); // not cancelled: the page scrolls
+    expect(stage.classList.contains('panning')).toBe(false);
+    zoom.set({ zoom: 2, x: 0, y: 0 });
+    const controls = document.createElement('div');
+    controls.innerHTML = '<input type="checkbox"><select></select><details><summary></summary></details><button></button><textarea></textarea>';
+    document.body.append(controls);
+    for (const c of controls.querySelectorAll('input, select, summary, button, textarea')) expect(space(c), c.tagName).toBe(true);
+    expect(stage.classList.contains('panning')).toBe(false);
+    const slider = Object.assign(document.createElement('input'), { type: 'range' });
+    controls.append(slider);
+    expect(space(slider)).toBe(false); // a slider makes nothing of it
+    expect(stage.classList.contains('panning')).toBe(true);
+  });
+
+  it('counts only inside `keys`, where that is given, and its release anywhere', () => {
+    const { viewport, stage } = setup();
+    const keys = document.createElement('div');
+    document.body.append(keys);
+    const zoom = attachZoom(viewport, stage, () => {}, keys);
+    zoom.set({ zoom: 2, x: 0, y: 0 });
+    stage.classList.remove('panning');
+    expect(space(window)).toBe(true);
+    expect(space(keys)).toBe(false);
+    expect(stage.classList.contains('panning')).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+    expect(stage.classList.contains('panning')).toBe(false);
   });
 });
 

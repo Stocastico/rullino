@@ -15,8 +15,11 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 - **web**: `renderer.open(image, { scale })` keeps an image open between renders: `open.pixels(edit)` and `open.apply(edit)` give what `renderer.pixels` and `renderer.apply` give, but the image is uploaded (or sent to the worker) once and a render starts from the first step that changed; `open.close()` frees it. Moving the exposure after a blur and a sharpen at 1536×1024: 598 → 73 ms on SwiftShader, 523 → 132 ms on the CPU (#195).
 
+- **editor**: zoom and pan (buttons, Ctrl+wheel, pinch, + - 0 and the arrow keys on the picture; an enlarged large picture is rendered with more detail), *Split view* with the original on one side of a line to drag, and a histogram with the `histogram` attribute (#195).
+
 ### Changed
 
+- **editor**: the preview ignores the document's `output.longSide`, which is the size of the export. A full `EditorStrings` object needs the new texts.
 - **editor, konva**: the preview is kept open in the renderer, so an edit renders from the step it changes. A `Renderer` of your own passed to `attachEdit` needs `open`.
 
 ## [0.11.0]

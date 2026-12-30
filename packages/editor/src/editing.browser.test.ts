@@ -657,6 +657,11 @@ describe('accessibility (axe)', () => {
           { filter: 'adaptiveThreshold', params: {} },
         ]);
         e.el.setAttribute('film-strip', '');
+        e.el.setAttribute('histogram', '');
+        e.click('#split');
+        e.click('#zoom-in');
+        await e.el.whenRendered();
+        expect(await audit(e.el)).toEqual([]);
         e.click('#m1-edit');
         for (const d of e.el.shadowRoot!.querySelectorAll('details')) d.open = true;
         await e.el.whenRendered();

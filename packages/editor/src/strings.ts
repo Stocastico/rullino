@@ -22,6 +22,12 @@ export interface EditorStrings {
   undo: string;
   redo: string;
   compare: string;
+  split: string;
+  splitLine: string;
+  zoomIn: string;
+  zoomOut: string;
+  zoomFit: string;
+  histogram: string;
   noLook: string;
   curvePoint: string;
   row: string;
@@ -105,6 +111,12 @@ export const DEFAULT_STRINGS: EditorStrings = {
   undo: 'Undo',
   redo: 'Redo',
   compare: 'Show the original',
+  split: 'Split view',
+  splitLine: 'Split: original on the left',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  zoomFit: 'Fit',
+  histogram: 'Histogram',
   noLook: 'None',
   curvePoint: 'point',
   row: 'row',

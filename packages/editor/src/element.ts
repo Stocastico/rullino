@@ -7,12 +7,14 @@
 // its texts with `strings`. Inside: `model.ts` is the state, without the DOM and with its own tests;
 // `inspector.ts` and `panels.ts` draw the controls; `crop-overlay.ts`, `perspective-overlay.ts`
 // and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
-import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Lut, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
+import { histogramSrgb8, IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Lut, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
 import { filters } from '@rullino/filters';
 import { createRenderer, type OpenImage, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
 import { el } from './dom';
+import { makeDraggable } from './drag';
 import { createFilmStrip, type FilmStrip } from './film-strip';
+import { drawHistogram } from './histogram-view';
 import { History } from './history';
 import { section, stepControls, type InspectorHost } from './inspector';
 import { createMaskOverlay, type MaskOverlay } from './mask-overlay';
@@ -23,8 +25,13 @@ import { createPerspectiveOverlay, UNIT_QUAD, type PerspectiveOverlay } from './
 import { readLutFile } from './lut-file';
 import { refineEdges, wandMask } from './mask-tools';
 import { STYLE } from './style';
+import { attachZoom, FIT, updateHandleScale, ZOOM_STEP, type View } from './zoom';
 
 const PREVIEW_SIDE = 960;
+/** The preview's longer side while the picture is enlarged beyond the pixels of the smaller one. */
+const DETAIL_SIDE = 2048;
+/** CSS pixels an arrow key moves the enlarged picture by. */
+const PAN_STEP = 60;
 /** The longer side of the film strip's frames. */
 const FRAME_SIDE = 160;
 
@@ -49,6 +56,15 @@ function shrink(image: ImageData, side: number): { image: ImageData; scale: numb
   return { image: g.getImageData(0, 0, small.width, small.height), scale: small.width / image.width };
 }
 
+function draw(canvas: HTMLCanvasElement, image: ImageData): void {
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d')!.putImageData(image, 0, 0);
+}
+
+/** The picture at the size it is rendered for the screen, and the factor. */
+type Preview = ReturnType<typeof shrink>;
+
 /** What is being edited on the picture. */
 type OnPicture = { readonly kind: 'crop' | 'perspective' } | { readonly kind: 'mask'; readonly uid: number } | undefined;
 
@@ -62,14 +78,16 @@ const overlaySvg = (name: string) => {
 export function defineRullinoEditor(tag = 'rullino-editor'): void {
   if (customElements.get(tag)) return;
   customElements.define(tag, class RullinoEditorElement extends HTMLElement implements RullinoEditor {
-    static observedAttributes = ['film-strip'];
+    static observedAttributes = ['film-strip', 'histogram'];
 
     #root = this.attachShadow({ mode: 'open' });
     /** What is on screen; `#history` gets it when the gesture that is changing it ends. */
     #model: EditorModel = emptyModel();
     #history = new History(this.#model);
     #source: ImageData | undefined;
-    #preview: { image: ImageData; scale: number } | undefined;
+    /** The picture at PREVIEW_SIDE and, once it has been needed, at DETAIL_SIDE; `#preview` is the one in use. */
+    #previews: { readonly fit: Preview; detail?: Preview } | undefined;
+    #preview: Preview | undefined;
     #strings: EditorStrings = DEFAULT_STRINGS;
     #luts: LutLibrary = {};
     #renderer: Promise<Renderer> | undefined;
@@ -78,11 +96,18 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #pending: Promise<unknown> = Promise.resolve();
     #dirty = false;
     #running = false;
+    /** The scale of the preview on the canvas. */
+    #drawnScale = 1;
     /** A pointer is down in the editor: its edits are one undo step. */
     #gesture = false;
     /** The page has not been told of the last edit yet (brush strokes are told when they end: a document with a raster is large). */
     #untold = false;
     #comparing = false;
+    /** The original beside the edit, up to `#splitAt` of the width. */
+    #splitting = false;
+    #splitAt = 0.5;
+    /** What `#before` shows: the preview it was made from and the document. */
+    #beforeOf: { readonly preview: Preview; readonly doc: string } | undefined;
     #onPicture: OnPicture;
     #aspect: Aspect = 'free';
     #brush: Brush = { tool: 'paint', radius: 0.05, hardness: 0.5, tolerance: 0.1, contiguous: true };
@@ -111,6 +136,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #undo = el('button', { id: 'undo', type: 'button', part: 'undo' });
     #redo = el('button', { id: 'redo', type: 'button', part: 'redo' });
     #compare = el('button', { id: 'compare', type: 'button', part: 'compare' });
+    #split = el('button', { id: 'split', type: 'button', part: 'split' });
+    #zoomOut = el('button', { id: 'zoom-out', type: 'button', part: 'zoom', textContent: '−' });
+    #zoomFit = el('button', { id: 'zoom-fit', type: 'button', part: 'zoom' });
+    #zoomIn = el('button', { id: 'zoom-in', type: 'button', part: 'zoom', textContent: '+' });
+    #before = el('canvas', { className: 'before', attrs: { 'aria-hidden': 'true' } });
+    #splitLine = el('div', { id: 'split-line', className: 'split-line', tabIndex: 0, attrs: { role: 'slider', 'aria-valuemin': '0', 'aria-valuemax': '100' } });
+    #histogram = el('canvas', { part: 'histogram', attrs: { role: 'img' } });
+    #stage = el('div', { part: 'stage' }, this.#canvas);
+    #viewport = el('div', { id: 'viewport', part: 'viewport', tabIndex: 0, attrs: { role: 'group' } }, this.#stage);
     #cropSvg = overlaySvg('crop-overlay');
     #maskSvg = overlaySvg('mask-overlay');
     #crop: CropOverlay = createCropOverlay(
@@ -132,8 +166,28 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       label: (h) => this.#strings[({ from: 'maskStart', to: 'maskEnd', center: 'maskCenter', rx: 'maskWidth', ry: 'maskHeight' } as const)[h]],
     });
 
+    #zoom = attachZoom(this.#viewport, this.#stage, (v) => this.#zoomed(v), this.#root);
+
     constructor() {
       super();
+      this.#stage.append(this.#maskSvg, this.#cropSvg);
+      this.#zoomOut.addEventListener('click', () => this.#zoom.zoomBy(1 / ZOOM_STEP));
+      this.#zoomFit.addEventListener('click', () => this.#zoom.set(FIT));
+      this.#zoomIn.addEventListener('click', () => this.#zoom.zoomBy(ZOOM_STEP));
+      this.#viewport.addEventListener('keydown', (e) => this.#viewKey(e));
+      this.#split.addEventListener('click', () => {
+        this.#splitting = !this.#splitting;
+        this.#refresh();
+        if (this.#splitting) this.#schedule();
+      });
+      makeDraggable(this.#splitLine, this.#stage, () => (u) => this.#moveSplit(u));
+      this.#splitLine.addEventListener('keydown', (e) => {
+        const by = { ArrowLeft: -0.01, ArrowDown: -0.01, ArrowRight: 0.01, ArrowUp: 0.01, Home: -1, End: 1 }[e.key];
+        if (by === undefined) return;
+        e.preventDefault();
+        this.#moveSplit(this.#splitAt + by * (e.shiftKey ? 10 : 1));
+      });
+      this.#moveSplit(this.#splitAt);
       this.#undo.addEventListener('click', () => this.undo());
       this.#redo.addEventListener('click', () => this.redo());
       this.#compare.addEventListener('click', () => {
@@ -151,8 +205,9 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       if (src && !this.#source) void this.#load(fetch(src).then((r) => r.blob()));
     }
 
-    attributeChangedCallback() {
-      this.#makeStrip();
+    attributeChangedCallback(name: string) {
+      if (name === 'film-strip') this.#makeStrip();
+      else this.#schedule(); // the histogram is drawn with the picture
       if (this.#root.childElementCount > 0) this.#build();
     }
 
@@ -244,7 +299,9 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #load(input: Promise<ImageData | ImageBitmap | Blob>) {
       const done = input.then(toImageData).then((image) => {
         this.#source = image;
-        this.#preview = shrink(image, PREVIEW_SIDE);
+        this.#previews = { fit: shrink(image, PREVIEW_SIDE) };
+        this.#preview = this.#previews.fit;
+        this.#zoom.set(FIT);
         this.#build(); // the crop and the brush need a picture
         this.#schedule();
       });
@@ -338,6 +395,60 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
 
     // ---- The picture.
 
+    /** The original beside the edit: not while something is edited on the picture (its handles need the place) or the original is shown whole. */
+    get #splitShown() {
+      return this.#splitting && !this.#comparing && !this.#onPicture;
+    }
+
+    #moveSplit(to: number) {
+      this.#splitAt = Math.min(1, Math.max(0, to));
+      this.#stage.style.setProperty('--split', `${this.#splitAt * 100}%`);
+      this.#splitLine.setAttribute('aria-valuenow', String(Math.round(this.#splitAt * 100)));
+    }
+
+    #zoomed({ zoom }: View) {
+      this.#viewport.classList.toggle('clipped', zoom > 1);
+      this.#stage.style.setProperty('--zoom', String(zoom));
+      updateHandleScale([this.#maskSvg, this.#cropSvg]);
+      this.#showZoom();
+      const p = this.#previews;
+      if (!p) return;
+      // Enlarged beyond the preview's pixels: more of the picture's own, if it has them.
+      const shown = zoom * this.#canvas.offsetWidth * devicePixelRatio;
+      const detail = zoom > 1 && p.fit.scale < 1 && shown > this.#fitWidth;
+      const wanted = detail ? (p.detail ??= shrink(this.#source!, DETAIL_SIDE)) : p.fit;
+      this.#stage.classList.toggle('pixelated', shown > 2 * this.#fitWidth * (wanted.scale / p.fit.scale));
+      if (wanted === this.#preview) return;
+      this.#preview = wanted;
+      this.#schedule();
+    }
+
+    /** The width of the shown picture when rendered from the smaller preview: its CSS size, whatever it is rendered from. */
+    get #fitWidth() {
+      return (this.#canvas.width * (this.#previews?.fit.scale ?? 1)) / this.#drawnScale;
+    }
+
+    #showZoom() {
+      const { zoom } = this.#zoom.view;
+      const t = this.#strings;
+      this.#zoomFit.textContent = zoom === 1 ? t.zoomFit : `${Math.round(zoom * 100)}%`;
+      this.#zoomFit.setAttribute('aria-label', zoom === 1 ? t.zoomFit : `${t.zoomFit}: ${Math.round(zoom * 100)}%`);
+    }
+
+    /** Keys on the picture: + - 0 zoom, the arrows move an enlarged one. */
+    #viewKey(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '+' || e.key === '=') this.#zoom.zoomBy(ZOOM_STEP);
+      else if (e.key === '-') this.#zoom.zoomBy(1 / ZOOM_STEP);
+      else if (e.key === '0') this.#zoom.set(FIT);
+      else {
+        const d = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+        if (!d || e.target !== this.#viewport || this.#zoom.view.zoom === 1) return; // the handles have their own arrows
+        this.#zoom.panBy(d[0]! * PAN_STEP, d[1]! * PAN_STEP);
+      }
+      e.preventDefault();
+    }
+
     /** What the preview shows: the edit (up to a step, if the strip says so), the original while comparing, the uncropped frame while cropping, the picture only turned while its corners are placed. */
     #shown() {
       const last = this.#model.steps.findIndex((s) => s.uid === this.#upTo);
@@ -347,7 +458,13 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         const { perspective: _, ...rest } = this.#geometry;
         m = setGeometry(m, { ...rest, straighten: 0, crop: IDENTITY_GEOMETRY.crop });
       }
-      return toDocument(m, this.#luts);
+      return this.#forScreen(m);
+    }
+
+    /** A model as the document to show: `output.longSide` is the size of the export, not of the preview. */
+    #forScreen({ output, ...m }: EditorModel) {
+      const { longSide: _, ...rest } = output ?? {};
+      return toDocument({ ...m, output: rest }, this.#luts);
     }
 
     /** Renders the latest state; edits that arrive during a render coalesce into one more. */
@@ -382,9 +499,17 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
               this.#kept = { preview, image: r.open(preview.image, { scale: preview.scale }) };
             }
             const out = await this.#kept.image.pixels(this.#shown());
-            this.#canvas.width = out.width;
-            this.#canvas.height = out.height;
-            this.#canvas.getContext('2d')!.putImageData(out, 0, 0);
+            const before = this.#splitShown ? { preview, doc: JSON.stringify(this.#forScreen({ ...this.#model, steps: [] })) } : undefined;
+            if (before && (this.#beforeOf?.preview !== preview || this.#beforeOf.doc !== before.doc)) {
+              // Not through the open image: that one keeps what the edit needs.
+              draw(this.#before, await r.pixels(preview.image, JSON.parse(before.doc), { scale: preview.scale }));
+              this.#beforeOf = before;
+            }
+            draw(this.#canvas, out);
+            this.#drawnScale = preview.scale;
+            this.#canvas.style.width = `${this.#fitWidth}px`;
+            if (this.hasAttribute('histogram')) drawHistogram(this.#histogram, histogramSrgb8(out.data));
+            this.#refresh();
             this.#showOverlays();
             this.#say(this.#strings.ready);
           } catch (e) {
@@ -549,6 +674,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#undo.disabled = !this.#history.canUndo && this.#history.current === this.#model;
       this.#redo.disabled = !this.#history.canRedo;
       this.#compare.setAttribute('aria-pressed', String(this.#comparing));
+      this.#split.setAttribute('aria-pressed', String(this.#splitting));
+      if (!this.#splitShown || !this.#beforeOf) {
+        this.#before.remove();
+        this.#splitLine.remove();
+      } else if (!this.#before.isConnected) this.#stage.append(this.#before, this.#splitLine);
     }
 
     #editOnPicture(what: OnPicture) {
@@ -691,6 +821,15 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.#undo.textContent = t.undo;
       this.#redo.textContent = t.redo;
       this.#compare.textContent = t.compare;
+      this.#split.textContent = t.split;
+      this.#splitLine.setAttribute('aria-label', t.splitLine);
+      this.#viewport.setAttribute('aria-label', t.preview);
+      this.#histogram.setAttribute('aria-label', t.histogram);
+      for (const [b, label] of [[this.#zoomOut, t.zoomOut], [this.#zoomIn, t.zoomIn]] as const) {
+        b.title = label;
+        b.setAttribute('aria-label', label);
+      }
+      this.#showZoom();
       this.#steps.replaceChildren(...this.#model.steps.map((s) => this.#step(s, labels.get(s.filter)!)));
       if (this.#model.steps.length === 0) this.#steps.append(el('li', { className: 'empty' }, t.noEffects));
       const exportButton = el('button', { id: 'export', type: 'button', part: 'export', textContent: t.export });
@@ -701,11 +840,12 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
         el(
           'div',
           { part: 'root' },
-          el('div', { className: 'picture' }, el('div', { part: 'stage' }, this.#canvas, this.#maskSvg, this.#cropSvg), ...(this.#strip ? [this.#strip.root] : [])),
+          el('div', { className: 'picture' }, this.#viewport, ...(this.#strip ? [this.#strip.root] : [])),
           el(
             'div',
             { part: 'inspector' },
-            el('div', { className: 'buttons', part: 'toolbar' }, this.#undo, this.#redo, this.#compare),
+            el('div', { className: 'buttons', part: 'toolbar' }, this.#undo, this.#redo, this.#compare, this.#split, this.#zoomOut, this.#zoomFit, this.#zoomIn),
+            ...(this.hasAttribute('histogram') ? [this.#histogram] : []),
             this.#geometrySection(),
             this.#effectMenu(),
             this.#steps,
