@@ -58,23 +58,72 @@ describe('openEdit on the GPU', () => {
     gpu.device.destroy();
   });
 
-  it('close() gives every texture back, also those of nodes no longer in the document', async () => {
-    const gpu = await createGpuContext();
-    const made: GPUTexture[] = [];
-    const create = GPUDevice.prototype.createTexture;
+  /** Working textures made and not destroyed. */
+  function textures() {
+    const alive = new Set<GPUTexture>();
+    let made = 0;
+    const { createTexture } = GPUDevice.prototype;
     vi.spyOn(GPUDevice.prototype, 'createTexture').mockImplementation(function (this: GPUDevice, d) {
-      const t = create.call(this, d);
-      made.push(t);
+      const t = createTexture.call(this, d);
+      if (d.format !== 'rgba16float') return t;
+      made++;
+      alive.add(t);
+      const destroy = t.destroy.bind(t);
+      t.destroy = () => (alive.delete(t), destroy());
       return t;
     });
+    return { alive, made: () => made };
+  }
+  const node = (id: string, from: string, steps: unknown[], more = {}) => ({ id, from, steps, ...more });
+  const graph = (...nodes: unknown[]) => ({ version: 3, inputs: { p: {} }, nodes });
+
+  it('close() waits for the render under way and gives every texture back; a node no longer there gives its own at once', async () => {
+    const gpu = await createGpuContext();
+    const { alive, made } = textures();
     const open = openEdit(image, { filters, gpu });
-    await open.apply({ version: 3, inputs: { p: {} }, nodes: [{ id: 'x', from: 'p', steps: [blur], geometry }] });
-    await open.apply({ version: 3, inputs: { p: {} }, nodes: [{ id: 'y', from: 'p', steps: [blur], geometry }] });
+    await open.apply(graph(node('x', 'p', [blur], { geometry })));
+    const before = made();
+    await open.apply(graph(node('y', 'p', [blur], { geometry })));
+    expect(made()).toBe(before);
+    expect(poolStats(gpu).free).toBeLessThan(alive.size);
     open.close();
+    const other = openEdit(image, { filters, gpu });
+    const last = other.apply(doc([blur]));
+    other.close();
+    expect((await last).data).toEqual((await applyEdit(image, doc([blur]), { filters, gpu })).data);
     await new Promise((r) => setTimeout(r, 0));
-    const working = made.filter((t) => t.format === 'rgba16float');
-    expect(working.length).toBeGreaterThan(0);
-    expect(poolStats(gpu).free).toBe(working.length);
+    expect(poolStats(gpu).free).toBe(alive.size);
+    gpu.device.destroy();
+  });
+
+  it('a deeper chain follows what it reads, and renders asked together do not mix', async () => {
+    const gpu = await createGpuContext();
+    const open = openEdit(image, { filters, gpu });
+    const two = (ev: number) => graph(node('edit', 'p', [step('exposure', { ev })]), node('then', 'edit', [blur]), node('last', 'then', [step('invert')]));
+    const docs = [two(0.1), two(0.9), doc([blur, step('invert')]), two(0.4)];
+    for (const d of docs) expect((await open.apply(d)).data).toEqual((await applyEdit(image, d, { filters, gpu })).data);
+    const together = await Promise.all(docs.map((d) => open.apply(d)));
+    for (const [i, d] of docs.entries()) expect(together[i]!.data).toEqual((await applyEdit(image, d, { filters, gpu })).data);
+    open.close();
+    gpu.device.destroy();
+  });
+
+  it('with a memory budget, a graph of several nodes keeps only the image, and a render in tiles nothing', async () => {
+    const gpu = await createGpuContext();
+    const { alive } = textures();
+    const open = openEdit(createImage(300, 200), { filters, gpu, memoryBudget: 8e6 });
+    await open.apply(doc([blur]));
+    expect(alive.size - poolStats(gpu).free).toBe(2); // the image and the blurred one
+    await open.apply(graph(node('edit', 'p', [blur]), node('b', 'edit', [blur])));
+    expect(alive.size - poolStats(gpu).free).toBe(1);
+    const onTiling = vi.fn();
+    const tiled = openEdit(createImage(300, 200), { filters, gpu, memoryBudget: 5e6, onTiling });
+    await tiled.apply(doc([]));
+    expect(onTiling).not.toHaveBeenCalled();
+    expect(alive.size - poolStats(gpu).free).toBe(2);
+    await tiled.apply(doc(Array(12).fill(step('gaussianBlur', { sigma: 0.5 }))));
+    expect(onTiling).toHaveBeenCalled();
+    expect(alive.size - poolStats(gpu).free).toBe(1);
     gpu.device.destroy();
   });
 

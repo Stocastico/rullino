@@ -85,8 +85,9 @@ class HeldParts implements Held {
   readonly #tight: boolean;
   #graph: EditGraph | undefined;
   #tables: Table[] = [];
-  readonly #images = new Map<string, LinearImage>();
-  readonly #textures = new Map<string, GPUTexture>();
+  // By source, not by input name: documents may give the same image different names.
+  readonly #images = new Map<object, LinearImage>();
+  readonly #textures = new Map<object, GPUTexture>();
   readonly #cpu = new Map<string, CpuChain>();
   readonly #gpu = new Map<string, GpuChain>();
   #ctx: GpuContext | undefined;
@@ -117,16 +118,16 @@ class HeldParts implements Held {
     return this.#graph;
   }
 
-  image(name: string, make: () => LinearImage): LinearImage {
-    let image = this.#images.get(name);
-    if (!image) this.#images.set(name, (image = make()));
+  image(source: object, make: () => LinearImage): LinearImage {
+    let image = this.#images.get(source);
+    if (!image) this.#images.set(source, (image = make()));
     return image;
   }
 
-  texture(ctx: GpuContext, name: string, make: () => GPUTexture): GPUTexture {
+  texture(ctx: GpuContext, source: object, make: () => GPUTexture): GPUTexture {
     this.#ctx = ctx;
-    let texture = this.#textures.get(name);
-    if (!texture) this.#textures.set(name, (texture = make()));
+    let texture = this.#textures.get(source);
+    if (!texture) this.#textures.set(source, (texture = make()));
     return texture;
   }
 
@@ -148,7 +149,7 @@ class HeldParts implements Held {
       this.#cpu.set(node.id, chain);
     }
     const steps = activeSteps(node.steps);
-    const keys = steps.map((s) => stepKey(s, effectiveParams(s, input.scale)));
+    const keys = steps.map((s) => stepKey(s, effectiveParams(s)));
     // The steps the last render had too: the next one probably changes the same step.
     let same = 0;
     while (same < keys.length && keys[same] === chain.keys[same]) same++;

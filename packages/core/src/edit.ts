@@ -91,9 +91,9 @@ export function renderPixels(source: EditSources, edit: unknown, options: ApplyE
 export interface Held {
   /** The graph with the masks and LUTs equal to the last render's replaced by those (caches go by identity). */
   intern(graph: EditGraph): EditGraph;
-  /** An input as a linear image or a texture, made the first time. */
-  image(name: string, make: () => LinearImage): LinearImage;
-  texture(ctx: GpuContext, name: string, make: () => GPUTexture): GPUTexture;
+  /** A source as a linear image or a texture, made the first time. */
+  image(source: object, make: () => LinearImage): LinearImage;
+  texture(ctx: GpuContext, source: object, make: () => GPUTexture): GPUTexture;
   /** Renders a chain node, reusing what the last render left; `undefined`: not one it keeps. */
   chainCpu(node: ChainNode, input: GraphValue<LinearImage>, run: (steps: readonly Step[], image: LinearImage, from: number) => LinearImage | Promise<LinearImage>): Promise<LinearImage> | undefined;
   chainGpu(ctx: GpuContext, node: ChainNode, input: GraphValue<GPUTexture>): GraphValue<GPUTexture> | undefined;
@@ -144,7 +144,7 @@ async function renderEdit<T>(
 
   if (!ctx) {
     const linear = (image: LinearImage | Rgba8Image) => (isLinear(image) ? image : decodeSrgb8(image.data as Uint8Array, image.width, image.height));
-    const inputs = new Map<string, GraphValue<LinearImage>>(sources.map(({ name, image, scale }) => [name, { value: held ? held.image(name, () => linear(image)) : linear(image), scale }]));
+    const inputs = new Map<string, GraphValue<LinearImage>>(sources.map(({ name, image, scale }) => [name, { value: held ? held.image(image, () => linear(image)) : linear(image), scale }]));
     const out = (
       await walkGraph<LinearImage>(graph, inputs, async (node, ins) => {
         const [a, b] = ins as [GraphValue<LinearImage>, GraphValue<LinearImage> | undefined];
@@ -199,7 +199,7 @@ async function renderEdit<T>(
     const inputs = new Map(
       sources.map(({ name, image, scale }) => {
         const upload = () => (isLinear(image) ? uploadImage(ctx, image) : uploadSrgb8(ctx, image.data as Uint8Array, image.width, image.height));
-        return [name, { texture: held ? held.texture(ctx, name, upload) : own(upload()), scale }];
+        return [name, { texture: held ? held.texture(ctx, image, upload) : own(upload()), scale }];
       }),
     );
     result = await runGraphGpu(ctx, graph, inputs, held && ((node, input) => held.chainGpu(ctx, node, input)));

@@ -1,4 +1,4 @@
-import { applyEdit, createImage, type ApplyEditOptions, type LinearImage, type Lut } from '@rullino/core';
+import { applyEdit, createImage, runChainCpu, type ApplyEditOptions, type LinearImage, type Lut } from '@rullino/core';
 import { applyEditPixels, openEdit } from '@rullino/core/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { filters } from './index';
@@ -77,15 +77,61 @@ describe('openEdit on the CPU', () => {
     expect(take()).toEqual(['exposure']);
   });
 
+  it('a LUT with the same table over another domain is another LUT', async () => {
+    const image = picture();
+    let top = 1;
+    const resolveLut = (): Lut => ({ size: 2, data: Float32Array.from({ length: 24 }, (_, i) => (i % 5) / 4), domainMin: [0, 0, 0], domainMax: [top, top, top] });
+    const open = openEdit(image, { filters, resolveLut });
+    const d = doc([step('applyLut', { look: { ref: 'x' } })]);
+    const first = await open.apply(d);
+    top = 2;
+    const second = await open.apply(d);
+    expect(second.data).not.toEqual(first.data);
+    expect(second.data).toEqual((await applyEdit(image, d, { filters, resolveLut })).data);
+  });
+
+  it('follows a chain that reads another input, and one that reads another node', async () => {
+    const images = { a: picture(), b: picture(17, 11) };
+    const options = { filters, scale: { a: 1, b: 0.5 } };
+    const open = openEdit(images, options);
+    const graph = (from: string, ev: number) => ({
+      version: 3,
+      inputs: { a: {}, b: {} },
+      nodes: [
+        { id: 'first', from, steps: [step('exposure', { ev })] },
+        { id: 'second', from: 'first', steps: [step('gaussianBlur', { sigma: 2 })] },
+      ],
+    });
+    for (const d of [graph('a', 0.1), graph('a', 0.1), graph('a', 0.8), graph('b', 0.8), graph('a', 0.8)]) expect((await open.apply(d)).data).toEqual((await applyEdit(images, d, options)).data);
+  });
+
+  it('runs one render at a time, in the order asked', async () => {
+    let running = 0;
+    const image = picture();
+    const cpu: NonNullable<ApplyEditOptions['cpu']> = async (steps, img, { scale }) => {
+      expect(++running).toBe(1);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return runChainCpu(steps, img, { scale, fast: true });
+    };
+    const open = openEdit(image, { filters, cpu });
+    const docs = [0.1, 0.2, 0.3].map((ev) => doc([step('gaussianBlur'), step('exposure', { ev })]));
+    const out = await Promise.all(docs.map((d) => open.apply(d)));
+    for (const [i, d] of docs.entries()) expect(out[i]!.data).toEqual((await applyEdit(image, d, { filters })).data);
+  });
+
   it('what it answers is the caller\'s: writing to it changes no later render', async () => {
     const image = picture();
     const open = openEdit(image, { filters });
-    const d = doc([step('exposure', { ev: 1 })]);
-    for (let i = 0; i < 4; i++) {
-      const out = await open.apply(d);
-      expect(out.data).toEqual((await applyEdit(image, d, { filters })).data);
-      out.data.fill(7);
-      (await open.apply(doc([]))).data.fill(7);
+    const geometry = { rotate: 0, flipH: true, flipV: false, straighten: 0, crop: { x: 0, y: 0, width: 1, height: 1 } };
+    // What is kept: the input of an empty chain, framed or not, and the image after all the steps.
+    for (const d of [doc([]), doc([], { geometry }), doc([step('exposure', { ev: 1 })])]) {
+      const expected = (await applyEdit(image, d, { filters })).data;
+      for (let i = 0; i < 4; i++) {
+        const out = await open.apply(d);
+        expect(out.data).toEqual(expected);
+        out.data.fill(7);
+      }
     }
     expect(image.data).toEqual(picture().data);
   });

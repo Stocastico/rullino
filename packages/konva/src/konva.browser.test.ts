@@ -135,6 +135,12 @@ describe('attachEdit', () => {
     expect([opened, closed]).toEqual([2, [1]]);
     edit.detach();
     await vi.waitFor(() => expect(closed).toEqual([1, 2]));
+    // An edit still waiting when the node is let go opens nothing, as nobody would close it.
+    const other = await attachEdit(node, { renderer, pixelRatio: 1 });
+    const waiting = other.set(brighter(1));
+    other.detach();
+    await waiting;
+    expect(opened).toBe(2);
   });
 
   it('exports at full resolution as the document says, and detach() restores the original', async () => {

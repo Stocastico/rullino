@@ -84,6 +84,20 @@ describe('<rullino-editor>', () => {
     upload.mockRestore();
   });
 
+  it('the film strip gives back the textures of each round of frames', async () => {
+    const el = await make();
+    el.setAttribute('film-strip', '');
+    const show = async (ev: number) => {
+      el.document = { version: 2, steps: [{ filter: 'exposure', params: { ev } }, { filter: 'gaussianBlur', params: {} }] };
+      await el.whenRendered();
+    };
+    for (const ev of [0.1, 0.2, 0.3]) await show(ev);
+    const made = vi.spyOn(GPUDevice.prototype, 'createTexture');
+    for (const ev of [0.4, 0.5, 0.6]) await show(ev);
+    expect(made.mock.calls.filter(([d]) => d.format === 'rgba16float')).toHaveLength(0);
+    made.mockRestore();
+  });
+
   it('takes a document through the property, shows it, and refuses a bad one without losing the current edit', async () => {
     const el = await make();
     el.document = { version: 2, steps: [{ filter: 'exposure', params: { ev: 0.5 } }] };

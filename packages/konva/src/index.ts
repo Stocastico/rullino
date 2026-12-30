@@ -67,7 +67,6 @@ export async function attachEdit(node: Konva.Image, options: AttachEditOptions =
     // A crop shows only part of the source on the node: the source must be that much larger.
     const wanted = onScreen * croppedFactor(edit, full.width, full.height);
     const src = await previewFor(Math.max(1, Math.min(Math.round(wanted), Math.max(full.width, full.height))));
-    if (detached) return;
     const out = await src.pixels(withoutOutput(edit));
     if (detached) return;
     [canvas.width, canvas.height] = [out.width, out.height];
