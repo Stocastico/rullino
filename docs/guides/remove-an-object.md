@@ -73,10 +73,18 @@ With WebGPU, give the same steps to a `Pipeline` (see the quick start in the roo
 
 ## What does not travel
 
-The `patch` step holds an image, and an edit document cannot: `serializeChain` throws for it, so a removal is not part of a share link or of a document you send to `@rullino/node`. Two ways round it:
+The document holds the hole and only the **name** of the fill; keep the fill's pixels yourself and hand them to whoever renders the document. Without them the document is refused (`unknown image "fill:1"`), so a share link alone cannot carry a removal.
 
-- Render the removal on the client (step 3), export that image, and let the server apply the rest of the edit to it.
-- Keep the filled image and the hole next to the document in your own storage, and rebuild the step when you load it.
+```ts
+import { serializeChain, type LinearImage, type Step } from '@rullino/core';
+import { createRenderer } from '@rullino/web'; // or '@rullino/node'
+
+export async function saveAndRender(steps: Step[], filled: LinearImage, photo: Blob): Promise<Blob> {
+  const document = serializeChain(steps, { imageRef: (image) => (image === filled ? 'fill:1' : undefined) });
+  const renderer = await createRenderer({ resolveImage: (name) => (name === 'fill:1' ? filled : undefined) });
+  return renderer.render(photo, document);
+}
+```
 
 ## Which backend
 

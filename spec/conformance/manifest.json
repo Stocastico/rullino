@@ -63,6 +63,12 @@
       "error": "invalid value \"big\""
     },
     {
+      "id": "invalid-unknown-image",
+      "document": "documents/parse/invalid-unknown-image.json",
+      "result": "invalid",
+      "error": "unknown image \"patch:nowhere\""
+    },
+    {
       "id": "invalid-mask-radius",
       "document": "documents/parse/invalid-mask-radius.json",
       "result": "invalid",

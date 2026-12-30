@@ -113,7 +113,7 @@ export async function savePng(ctx: GpuContext, texture: GPUTexture): Promise<Blo
 
 ## Edits as JSON
 
-An edit document holds the steps, optionally the geometry and how to export the result. It is what share links, saved presets and server renders exchange. Params equal to their defaults are left out; LUTs travel by name (`lutRef` / `resolveLut`).
+An edit document holds the steps, optionally the geometry and how to export the result. It is what share links, saved presets and server renders exchange. Params equal to their defaults are left out; LUTs and images travel by name (`lutRef` / `resolveLut`, `imageRef` / `resolveImage`).
 
 ```ts
 import { parseChain, serializeChain, type Step } from '@rullino/core';

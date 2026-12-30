@@ -3,6 +3,7 @@ import { asParseError, ParseError } from './parse-error';
 import type { ExportOptions } from './encode';
 import type { Filter } from './filter';
 import { validateGeometry, type Geometry } from './geometry';
+import type { LinearImage } from './image';
 import type { Lut } from './lut';
 import { createRasterMask, validateMask, type Mask } from './mask';
 import type { Step } from './pipeline/chain';
@@ -26,7 +27,7 @@ export type MaskDocument =
 export interface StepDocument {
   /** The filter's id. */
   readonly filter: string;
-  /** Only the params that differ from their defaults; a LUT is `{ ref }`. */
+  /** Only the params that differ from their defaults; a LUT or an image is `{ ref }`. */
   readonly params: Readonly<Record<string, Json>>;
   readonly enabled?: false;
   readonly mask?: MaskDocument;
@@ -59,6 +60,8 @@ export interface SerializeOptions {
   readonly output?: OutputSettings;
   /** A stable name for a LUT (e.g. 'look:teal-orange'), or undefined if it cannot be referenced. */
   readonly lutRef?: (lut: Lut) => string | undefined;
+  /** The same for an image param (the fill of `patch`, the depth map of `lensBlur`). */
+  readonly imageRef?: (image: LinearImage) => string | undefined;
 }
 
 export interface ParseOptions {
@@ -66,6 +69,8 @@ export interface ParseOptions {
   readonly filters: readonly Filter<any>[];
   /** The LUT a reference names, or undefined if unknown. */
   readonly resolveLut?: (ref: string) => Lut | undefined;
+  /** The image a reference names (the fill of `patch`, the depth map of `lensBlur`), or undefined if unknown. */
+  readonly resolveImage?: (ref: string) => LinearImage | undefined;
 }
 
 /**
@@ -86,7 +91,10 @@ export function serializeChain(steps: readonly Step[], options: SerializeOptions
           if (ref === undefined) throw new Error(`step "${step.filter.id}": its LUT "${(v as Lut).title ?? 'untitled'}" has no reference and cannot be serialised`);
           params[key] = { ref };
         } else if (p.type === 'image') {
-          if (v !== p.default) throw new Error(`step "${step.filter.id}": its image param "${key}" cannot be serialised`);
+          if (v === p.default) continue;
+          const ref = options.imageRef?.(v as LinearImage);
+          if (ref === undefined) throw new Error(`step "${step.filter.id}": its image "${key}" has no reference and cannot be serialised`);
+          params[key] = { ref };
         } else if (JSON.stringify(v) !== JSON.stringify(p.default)) params[key] = v as Json;
       }
       return {
@@ -157,11 +165,12 @@ export function parseSteps(raw: readonly unknown[], options: ParseOptions, where
     if (!isObject(rawParams)) throw new ParseError(`${where(i)}: params must be an object`);
     const params: Record<string, unknown> = {};
     for (const [key, v] of Object.entries(rawParams)) {
-      if (filter.params[key]?.type === 'lut') {
+      const type = filter.params[key]?.type;
+      if (type === 'lut' || type === 'image') {
         const ref = isObject(v) && typeof v.ref === 'string' ? v.ref : undefined;
-        const lut = ref === undefined ? undefined : options.resolveLut?.(ref);
-        if (!lut) throw new ParseError(`${where(i)} (${filter.id}): unknown LUT ${JSON.stringify(ref ?? v)}`);
-        params[key] = lut;
+        const found = ref === undefined ? undefined : (type === 'lut' ? options.resolveLut : options.resolveImage)?.(ref);
+        if (!found) throw new ParseError(`${where(i)} (${filter.id}): unknown ${type === 'lut' ? 'LUT' : 'image'} ${JSON.stringify(ref ?? v)}`);
+        params[key] = found;
       } else params[key] = v;
     }
     try {

@@ -37,7 +37,7 @@ describe('filterReference', () => {
     expect(md).toContain('| `kernel` | Kernel | 5×5 matrix | 25 values | all 0 |');
     expect(md).toContain('| `curve` | Curve | tone curve | 2 to 16 points in [0, 1] | (0, 0) (0.5, 0.6) (1, 1) |');
     expect(md).toContain('| `look` | LUT file | 3D LUT | `.cube` or HaldCLUT file | none |');
-    expect(md).toContain('| `depth` | Depth map | image | an image set by the app, not serialisable | none |');
+    expect(md).toContain('| `depth` | Depth map | image | an image made by the app, by name in a document | none |');
     expect(md).toContain('| `tint` | Tint | colour | sRGB colour | #ff8000 |');
   });
 

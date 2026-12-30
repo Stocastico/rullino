@@ -1,6 +1,6 @@
-import { createLut } from '@rullino/core';
+import { createImage, createLut, type Mask } from '@rullino/core';
 import { describe, expect, it } from 'vitest';
-import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, moveStep, paramValue, removeStep, setEnabled, setGeometry, setMask, setParam, toDocument, toSteps } from './model';
+import { addStep, availableFilters, controlsFor, emptyModel, fromDocument, maskOf, moveStep, paramValue, removeStep, SELECTION, setEnabled, setGeometry, setMask, setParam, setUseSelection, toDocument, toSteps, type EditorModel } from './model';
 
 describe('controlsFor', () => {
   it('describes the schema params the UI can show: sliders, switches and menus, with labels and defaults', () => {
@@ -18,9 +18,13 @@ describe('controlsFor', () => {
     expect(controlsFor('applyLut')[0]).toMatchObject({ kind: 'look', default: '', options: expect.objectContaining({ 'look:noir': 'Noir' }) });
   });
 
-  it('leaves out image params, which are computed elsewhere, and such a filter is not offered', () => {
+  it('leaves out image params, which are computed elsewhere, and such a filter is offered only to who can compute them', () => {
     expect(controlsFor('patch').some((c) => c.key === 'image' || c.key === 'patch')).toBe(false);
-    expect(availableFilters().map((f) => f.id)).not.toContain('patch');
+    const ids = (computed?: string[]) => availableFilters(computed).map((f) => f.id);
+    expect(ids()).not.toContain('patch');
+    expect(ids(['patch'])).toContain('patch');
+    expect(ids(['patch'])).not.toContain('lensBlur');
+    expect(ids(['patch'])).toHaveLength(ids().length + 1);
   });
 
   it('refuses an unknown filter', () => {
@@ -170,5 +174,72 @@ describe('masks and geometry', () => {
     expect(toDocument(m)).toMatchObject({ nodes: [{ geometry: { rotate: 90 } }] });
     expect(setGeometry(m, identity)).not.toHaveProperty('geometry');
     expect(() => setGeometry(m, { ...identity, straighten: 80 })).toThrow(/straighten/);
+  });
+});
+
+describe('images made elsewhere', () => {
+  const fill = createImage(2, 2);
+  const images = { 'fill:1': fill };
+
+  it('are set by name, written by name and read back', () => {
+    let m = addStep(emptyModel(), 'patch');
+    m = setParam(m, 1, 'patch', 'fill:1', {}, images);
+    expect(m.steps[0]!.params.patch).toBe(fill);
+    expect(paramValue(m.steps[0]!, 'patch', {}, images)).toBe('fill:1');
+    const doc = JSON.parse(JSON.stringify(toDocument(m, {}, images)));
+    expect(doc.nodes[0].steps[0].params).toEqual({ patch: { ref: 'fill:1' } });
+    expect(fromDocument(doc, {}, images).steps[0]!.params.patch).toBe(fill);
+    expect(() => fromDocument(doc)).toThrow(/unknown image "fill:1"/);
+    for (const name of ['fill:2', 'constructor']) expect(() => setParam(m, 1, 'patch', name, {}, images)).toThrow(`unknown image "${name}"`);
+    expect(setParam(m, 1, 'patch', '', {}, images).steps[0]!.params).toEqual({});
+  });
+
+  it('a fill is made from the original, so its step goes before the others, after earlier fills', () => {
+    let m = addStep(addStep(emptyModel(), 'exposure'), 'patch');
+    expect(m.steps.map((s) => s.uid)).toEqual([2, 1]);
+    m = addStep(addStep(m, 'patch'), 'invert');
+    expect(m.steps.map((s) => s.uid)).toEqual([2, 3, 1, 4]);
+  });
+});
+
+describe('the selection shared by steps', () => {
+  const radial: Mask = { kind: 'radial', center: [0.5, 0.5], radius: [0.2, 0.2], feather: 0 };
+  const linear: Mask = { kind: 'linear', from: [0, 0], to: [1, 0] };
+  const raster = (v: number): Mask => ({ kind: 'raster', raster: { width: 2, height: 2, data: new Float32Array(4).fill(v) } });
+  const two = () => addStep(addStep(emptyModel(), 'exposure'), 'invert');
+  const masks = (m: EditorModel) => toSteps(m).map((s) => s.mask);
+
+  it('is the mask of the steps that ask for it, in the document too; their own mask waits', () => {
+    let m = setMask(setMask(two(), 1, linear), SELECTION, radial);
+    expect(masks(m)).toEqual([linear, undefined]);
+    m = setUseSelection(setUseSelection(m, 1, true), 2, true);
+    expect(masks(m)).toEqual([radial, radial]);
+    expect(maskOf(m, 1)).toEqual(linear);
+    expect(maskOf(m, SELECTION)).toEqual(radial);
+    expect(masks(setMask(m, SELECTION, linear))).toEqual([linear, linear]);
+    expect(masks(setMask(m, SELECTION, undefined))).toEqual([undefined, undefined]);
+    expect(masks(setUseSelection(m, 1, false))).toEqual([linear, radial]);
+    expect(masks(setMask(m, 1, linear))).toEqual([linear, radial]); // a mask of its own is one it uses
+    expect(() => setMask(m, SELECTION, { ...radial, radius: [0, 0] })).toThrow(/radius/);
+  });
+
+  it('is not for filters that work on their own area', () => {
+    const m = addStep(addStep(emptyModel(), 'inpaint'), 'patch');
+    for (const s of m.steps) expect(() => setUseSelection(m, s.uid, true)).toThrow(/own mask/);
+  });
+
+  it('is found again in a document: the mask that most steps have in common', () => {
+    const steps = (list: (Mask | undefined)[]) => {
+      let m = emptyModel();
+      for (const mask of list) m = setMask(addStep(m, 'exposure'), m.next, mask);
+      return fromDocument(JSON.parse(JSON.stringify(toDocument(m))));
+    };
+    const m = steps([linear, raster(1), undefined, raster(0), linear, raster(1), raster(1)]);
+    expect(m.selection).toEqual(raster(1));
+    expect(m.steps.map((s) => s.useSelection === true)).toEqual([false, true, false, false, false, true, true]);
+    expect(m.steps[1]!.mask).toBeUndefined();
+    expect(masks(m)).toEqual([linear, raster(1), undefined, raster(0), linear, raster(1), raster(1)]);
+    expect(steps([raster(1), { ...raster(1), invert: true }]).selection).toBeUndefined();
+    expect(steps([linear, radial, undefined, undefined]).selection).toBeUndefined();
   });
 });

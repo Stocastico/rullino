@@ -5,7 +5,7 @@ import * as api from './index';
 describe('@rullino/editor public API', () => {
   it('exports exactly these runtime names', () => {
     expect(Object.keys(api).sort()).toEqual([
-    'DEFAULT_STRINGS', 'addStep', 'availableFilters', 'controlsFor', 'defineRullinoEditor', 'emptyModel', 'fromDocument', 'moveStep', 'paramValue', 'removeStep', 'setEnabled', 'setGeometry', 'setMask', 'setParam', 'toDocument', 'toSteps',
+    'DEFAULT_STRINGS', 'SELECTION', 'addStep', 'availableFilters', 'controlsFor', 'defineRullinoEditor', 'emptyModel', 'fromDocument', 'maskOf', 'moveStep', 'paramValue', 'removeStep', 'setEnabled', 'setGeometry', 'setMask', 'setParam', 'setUseSelection', 'toDocument', 'toSteps',
     ]);
   });
 });

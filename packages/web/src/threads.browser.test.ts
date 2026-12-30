@@ -31,9 +31,11 @@ afterEach(() => {
   for (const e of executors.splice(0)) e.destroy();
 });
 
+/** The documents here name no LUT and no image. */
+const NONE = { luts: {}, images: {} };
 const run = (e: ThreadedExecutor, edit: ReturnType<typeof doc>, image: LinearImage, scale = 1) => {
   const { steps } = parseChain(edit, { filters });
-  return e.run(edit, {}, activeSteps(steps), image, scale);
+  return e.run(edit, NONE, activeSteps(steps), image, scale);
 };
 const whole = (edit: ReturnType<typeof doc>, image: LinearImage, scale = 1) => runChainCpu(activeSteps(parseChain(edit, { filters }).steps), image, { scale, fast: true });
 
@@ -86,7 +88,7 @@ describe('createThreadedExecutor', () => {
 
   it('no steps give the input back', async () => {
     const e = make(2, FORCE);
-    const out = await e.run(doc(), {}, [], src, 1);
+    const out = await e.run(doc(), NONE, [], src, 1);
     same(out.image, src);
     expect(out.bands).toBe(0);
   });
@@ -157,7 +159,7 @@ describe('createThreadedExecutor', () => {
     // A document the band workers cannot parse (they get the edit, not the steps): the filter is unknown to them.
     const broken = { ...doc(['gaussianBlur', { sigma: 2 }]), steps: [{ filter: 'gaussianBlur', params: { sigma: 'x' } }] };
     const { steps } = parseChain(edit, { filters });
-    await expect(e.run(broken, {}, activeSteps(steps), src, 1)).rejects.toThrow();
+    await expect(e.run(broken, NONE, activeSteps(steps), src, 1)).rejects.toThrow();
     same((await run(e, edit, src)).image, whole(edit, src));
   });
 

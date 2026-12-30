@@ -1,5 +1,5 @@
-import { createImage, type LinearImage, type Lut, type Step } from '@rullino/core';
-import { planBands, planSegments, runStepCpu, sumStats, twoPhaseStat, type BandPlan } from '@rullino/core/internal';
+import { createImage, type LinearImage, type Step } from '@rullino/core';
+import { planBands, planSegments, runStepCpu, sumStats, twoPhaseStat, type BandPlan, type RefTables } from '@rullino/core/internal';
 import type { BandJob, BandReply, PoolOptions } from './protocol';
 
 // CPU rendering on a pool of band workers (docs/design/tiled-cpu.md), driven from the render worker:
@@ -35,7 +35,7 @@ export interface ThreadedExecutor {
    * Runs `steps` (parsed from `edit`) on `image` like `runChainCpu(steps, image, { scale, fast: true })`
    * does, bands on workers where the chain allows. Renders are queued, one at a time.
    */
-  run(edit: unknown, luts: Readonly<Record<string, Lut>>, steps: readonly Step[], image: LinearImage, scale: number): Promise<ThreadedResult>;
+  run(edit: unknown, tables: RefTables, steps: readonly Step[], image: LinearImage, scale: number): Promise<ThreadedResult>;
   /** Stops the workers; a render in progress fails. */
   destroy(): void;
 }
@@ -134,7 +134,7 @@ export function createThreadedExecutor(threads: number, pool: PoolOptions = {}):
       worker.postMessage(job, transfer);
     });
 
-  const execute = async (edit: unknown, luts: Readonly<Record<string, Lut>>, steps: readonly Step[], image: LinearImage, scale: number) => {
+  const execute = async (edit: unknown, tables: RefTables, steps: readonly Step[], image: LinearImage, scale: number) => {
     if (destroyed) throw new Error('the renderer was destroyed');
     let current = image;
     let enabled = 0; // steps handled so far, counted among the enabled ones
@@ -166,7 +166,7 @@ export function createThreadedExecutor(threads: number, pool: PoolOptions = {}):
         const pending = [...bands];
         const parts: Float64Array[] = [];
         bandJobs += bands.length;
-        const job = { type: 'band' as const, edit, luts, key, scale, from, to: enabled, width, height, ...(first && { stat: first }), ...(seg.statFor && { statFor: true }) };
+        const job = { type: 'band' as const, edit, tables, key, scale, from, to: enabled, width, height, ...(first && { stat: first }), ...(seg.statFor && { statFor: true }) };
         // A segment of no steps only makes a statistic: its rows are the input's, nothing to write back.
         const out = seg.steps.length > 0 ? createImage(width, height) : undefined;
         const source = current.data;
@@ -195,8 +195,8 @@ export function createThreadedExecutor(threads: number, pool: PoolOptions = {}):
   };
 
   return {
-    run(edit, luts, steps, image, scale) {
-      const result = queue.then(() => execute(edit, luts, steps, image, scale));
+    run(edit, tables, steps, image, scale) {
+      const result = queue.then(() => execute(edit, tables, steps, image, scale));
       queue = result.catch(() => undefined);
       return result;
     },

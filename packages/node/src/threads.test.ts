@@ -109,6 +109,17 @@ describe('threads: the result equals the single-threaded one, bit for bit', () =
     }
   }, 60_000);
 
+  it('with an image the document names', async () => {
+    const map = photo(7, 5);
+    const o = { resolveImage: (ref: string) => (ref === 'depth:1' ? map : undefined) };
+    const named = { version: 2, steps: [{ filter: 'lensBlur', params: { depth: { ref: 'depth:1' }, radius: 4 } }, { filter: 'exposure', params: { ev: 0.3 } }] };
+    const [one, many] = [await renderer(o), await renderer({ ...o, threads: 3, pool: { workerUrl, ...FORCE } })];
+    const out = await one.apply(photo(60, 90), named);
+    same(await many.apply(photo(60, 90), named), out, 'depth:1');
+    expect(out.data).not.toEqual((await one.apply(photo(60, 90), { ...named, steps: named.steps.slice(1) })).data);
+    await expect((await renderer()).apply(photo(9, 9), named)).rejects.toThrow(/unknown image "depth:1"/);
+  }, 60_000);
+
   it('with scale, with 8-bit input, and the output is ordinary memory', async () => {
     const [one, many] = [await renderer(), await renderer({ threads: 4, pool: { workerUrl, ...FORCE } })];
     const edit = edits['blur and unsharp'];

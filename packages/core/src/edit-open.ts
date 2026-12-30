@@ -17,7 +17,7 @@ import { activeSteps, effectiveParams } from './pipeline/chain';
 import { Pipeline, stepKey } from './pipeline/pipeline';
 
 /** The options that may differ between renders of one open image. */
-export type RenderParts = Pick<ApplyEditOptions, 'resolveLut' | 'cpu'>;
+export type RenderParts = Pick<ApplyEditOptions, 'resolveLut' | 'resolveImage' | 'cpu'>;
 
 export interface OpenEdit {
   /**
@@ -68,7 +68,7 @@ interface CpuChain {
   kept: { readonly keys: readonly string[]; readonly image: LinearImage } | undefined;
 }
 
-/** Large tables: LUTs and raster masks. */
+/** Large tables: LUTs, images and raster masks. */
 type Table = { readonly data: Float32Array };
 const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && (v as { data?: unknown }).data instanceof Float32Array;
 

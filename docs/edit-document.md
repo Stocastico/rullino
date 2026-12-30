@@ -54,7 +54,7 @@ An array, possibly empty (a document with no steps renders the framed, resized o
 | `curve` | `[[0, 0], [0.3, 0.2], [1, 1]]` | 2 to 16 points `[x, y]` in [0, 1], x increasing. Sampled as a smooth monotone curve. |
 | `kernel` | `[…25 numbers…]` | The 5×5 custom kernel, row by row. |
 | `lut` | `{ "ref": "look:warm" }` | A 3D LUT **by name**: a table is too large for a document. The renderer resolves the name (the built-in looks are `look:<id>`; pass `resolveLut` for your own). |
-| `image` | not serialisable | Parameters holding an image (the patch of *Remove object*, the depth map of *Lens blur*) exist only in memory; `serializeChain` throws if one is set. |
+| `image` | `{ "ref": "depth:1" }` | An image **by name**, like a LUT: the fill of *Remove object*, the depth map of *Lens blur*. There are no built-in ones: keep the pixels next to the document and pass `resolveImage`. |
 
 Lengths in pixels (blur `sigma`, grain `size`, ...) are always given **for the full-resolution original**. A renderer working on a smaller copy passes `scale` (for example `0.25`) and the lengths follow, so a preview looks like the export.
 

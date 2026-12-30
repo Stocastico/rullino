@@ -16,7 +16,7 @@ import {
   type Lut,
   type Rgba8Image,
 } from '@rullino/core';
-import { applyEditPixels, encodeSamples, exportSamples, openEdit, setPoolLimit } from '@rullino/core/internal';
+import { applyEditPixels, encodeSamples, exportSamples, openEdit, recordTables, setPoolLimit, type RefTables } from '@rullino/core/internal';
 import { filters as allFilters } from '@rullino/filters';
 import { resolveLookLut } from '@rullino/presets';
 import type { PoolOptions, RenderResponse, WorkerRequest } from './protocol';
@@ -53,6 +53,11 @@ export interface RendererOptions {
   readonly filters?: readonly Filter<any>[] | undefined;
   /** Resolves LUT names in documents. Default: the looks of `@rullino/presets` (`look:<id>`). */
   readonly resolveLut?: ((ref: string) => Lut | undefined) | undefined;
+  /**
+   * Resolves image names in documents (the fill of `patch`, the depth map of `lensBlur`). Return the
+   * same object for the same name, and do not change its pixels. Default: no image is known.
+   */
+  readonly resolveImage?: ((ref: string) => LinearImage | undefined) | undefined;
   /** Run the CPU backend in a Web Worker (default), so rendering never blocks the page. */
   readonly worker?: boolean | undefined;
   /**
@@ -142,12 +147,12 @@ function workerBackend(threads: number, pool: PoolOptions | undefined) {
   const copy = (image: LinearImage | Rgba8Image) => ({ width: image.width, height: image.height, data: image.data.slice() }) as LinearImage | Rgba8Image;
   return {
     /** `image`: the pixels, or the number of an open image. */
-    run(image: LinearImage | Rgba8Image | number, edit: unknown, luts: Record<string, Lut>, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> {
+    run(image: LinearImage | Rgba8Image | number, edit: unknown, tables: RefTables, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> {
       const id = nextId++;
       const sent = typeof image === 'number' ? image : copy(image);
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        post({ type: 'render', id, image: sent, edit, luts, scale, pixels, threads, pool: workerPool }, typeof sent === 'number' ? [] : [sent.data.buffer]);
+        post({ type: 'render', id, image: sent, edit, tables, scale, pixels, threads, pool: workerPool }, typeof sent === 'number' ? [] : [sent.data.buffer]);
       });
     },
     open(image: LinearImage | Rgba8Image, scale: number | undefined): number {
@@ -218,7 +223,7 @@ async function loadSource(file: Blob, bytes: Uint8Array, warn: ((message: string
 export async function createRenderer(options: RendererOptions = {}): Promise<Renderer> {
   const backend = options.backend ?? 'auto';
   const filters = options.filters ?? allFilters;
-  const resolveLut = options.resolveLut ?? resolveLookLut;
+  const parse = { filters, resolveLut: options.resolveLut ?? resolveLookLut, ...(options.resolveImage && { resolveImage: options.resolveImage }) };
   const threads = resolveThreads(options.threads);
   let ctx: GpuContext | undefined;
   let reason: string | undefined;
@@ -237,20 +242,13 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
   const check = () => {
     if (destroyed) throw new Error('the renderer was destroyed');
   };
-  const common = { filters, resolveLut, gpu: ctx, memoryBudget: options.memoryBudget };
-  // Parsed here first: a bad document fails with its own message, and the LUTs it names are
-  // resolved on this thread (the resolver is a function, which cannot go to the worker).
+  const common = { ...parse, gpu: ctx, memoryBudget: options.memoryBudget };
+  // Parsed here first: a bad document fails with its own message, and the LUTs and images it
+  // names are resolved on this thread (the resolvers are functions, which cannot go to the worker).
   const inWorker = (image: LinearImage | Rgba8Image | number, edit: unknown, scale: number | undefined, pixels: boolean) => {
-    const luts: Record<string, Lut> = {};
-    parseEdit(edit, {
-      filters,
-      resolveLut: (ref) => {
-        const lut = resolveLut(ref);
-        if (lut) luts[ref] = lut;
-        return lut;
-      },
-    });
-    return worker!.run(image, edit, luts, scale, pixels);
+    const { options, tables } = recordTables(parse);
+    parseEdit(edit, options);
+    return worker!.run(image, edit, tables, scale, pixels);
   };
   const run = async (image: LinearImage | Rgba8Image, edit: unknown, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> => {
     check();
@@ -289,7 +287,7 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
       };
     },
     async render(input, edit) {
-      const { output } = parseEdit(edit, { filters, resolveLut });
+      const { output } = parseEdit(edit, parse);
       const bytes = input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : undefined;
       const source: Source = bytes ? await loadSource(input as Blob, bytes, options.onWarning, output.hdr === 'gain-map') : { image: input as ImageData, wide: false, converted: false };
       const out = await apply(source.image, edit); // decoded where it renders: on the GPU, or in the worker

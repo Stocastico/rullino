@@ -1,5 +1,5 @@
 import { applyEdit, createGpuContext, makeGainMap, manageSource, outputProfile, parseEdit, reconstructHdr, sdrFromHdr, WebGpuUnavailableError, type Filter, type GpuContext, type GpuError, type LinearImage, type Lut, type OutputSettings, type Rgba8Image } from '@rullino/core';
-import { chainDocument, encodeSamples, exportSamples, setPoolLimit } from '@rullino/core/internal';
+import { chainDocument, encodeSamples, exportSamples, recordTables, setPoolLimit } from '@rullino/core/internal';
 import { filters as allFilters } from '@rullino/filters';
 import { resolveLookLut } from '@rullino/presets';
 import { createThreadedExecutor, DEFAULT_WORKER_URL, resolveThreads } from './threads';
@@ -30,6 +30,11 @@ export interface RendererOptions {
   readonly filters?: readonly Filter<any>[] | undefined;
   /** Resolves LUT names in documents. Default: the looks of `@rullino/presets` (`look:<id>`). */
   readonly resolveLut?: ((ref: string) => Lut | undefined) | undefined;
+  /**
+   * Resolves image names in documents (the fill of `patch`, the depth map of `lensBlur`). Return the
+   * same object for the same name, and do not change its pixels. Default: no image is known.
+   */
+  readonly resolveImage?: ((ref: string) => LinearImage | undefined) | undefined;
   /**
    * Worker threads for the CPU backend: a number, or 'auto' (the cores, at most 8). Default 1: the
    * calling thread. With more, large images are cut into bands rendered in parallel with the same
@@ -174,7 +179,7 @@ async function carry(source: Uint8Array | undefined, encoded: Uint8Array, edit: 
 
 export async function createRenderer(options: RendererOptions = {}): Promise<Renderer> {
   const backend = options.backend ?? 'auto';
-  const parse = { filters: options.filters ?? allFilters, resolveLut: options.resolveLut ?? resolveLookLut };
+  const parse = { filters: options.filters ?? allFilters, resolveLut: options.resolveLut ?? resolveLookLut, ...(options.resolveImage && { resolveImage: options.resolveImage }) };
   let ctx: GpuContext | undefined;
   let reason: string | undefined;
   // Kept referenced for the renderer's lifetime: the device belongs to this Dawn instance (shared by
@@ -207,14 +212,9 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
 
   const applyInternal = (image: LinearImage | Rgba8Image, edit: unknown, o: { readonly scale?: number } = {}, shared = false) => {
     if (!executor) return applyEdit(image, edit, { ...parse, gpu: ctx, scale: o.scale, memoryBudget: options.memoryBudget });
-    // The workers parse the document again: they need the LUTs it names, by name.
-    const luts = new Map<string, Lut>();
-    const resolveLut = (ref: string) => {
-      const lut = parse.resolveLut(ref);
-      if (lut) luts.set(ref, lut);
-      return lut;
-    };
-    return applyEdit(image, edit, { ...parse, resolveLut, scale: o.scale, cpu: (steps, framed, c) => executor.run(chainDocument(edit, c.node), luts, steps, framed, { scale: c.scale, shared }) });
+    // The workers parse the document again: they need the LUTs and images it names.
+    const { options: recording, tables } = recordTables(parse);
+    return applyEdit(image, edit, { ...recording, scale: o.scale, cpu: (steps, framed, c) => executor.run(chainDocument(edit, c.node), tables, steps, framed, { scale: c.scale, shared }) });
   };
   // Images that leave the renderer are ordinary memory; `render` only reads its result, so it can stay in shared memory.
   const apply = (image: LinearImage | Rgba8Image, edit: unknown, o: { readonly scale?: number } = {}) => applyInternal(image, edit, o);
