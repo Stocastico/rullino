@@ -291,3 +291,71 @@ describe('createRenderer({ threads }) (browser)', () => {
   });
 });
 
+
+describe('renderer.open (browser)', () => {
+  const at = (ev: number, sigma = 2) => ({ version: 2, steps: [{ filter: 'invert', enabled: false }, { filter: 'gaussianBlur', params: { sigma } }, { filter: 'exposure', params: { ev } }, ...edit.steps] });
+  const same = (a: { data: ArrayLike<number> }, b: { data: ArrayLike<number> }) => expect(Array.from(a.data)).toEqual(Array.from(b.data));
+
+  it.each([
+    ['the GPU', { backend: 'gpu' }],
+    ['the worker', { backend: 'cpu', threads: 1 }],
+    ['the worker and its band workers', { backend: 'cpu', threads: 2, pool: FORCE }],
+    ['this thread', { backend: 'cpu', worker: false }],
+  ] as const)('on %s gives what apply() and pixels() give, for every document in turn', async (_, options) => {
+    const r = await make(options);
+    const src = chart(47, 33);
+    const open = r.open(src, { scale: 0.5 });
+    const geometry = { rotate: 90, flipH: false, flipV: false, straighten: 0, crop: { x: 0, y: 0, width: 0.7, height: 1 } };
+    for (const doc of [at(0.1), at(0.2), at(0.3), at(0.3, 5), { ...at(0.3), geometry }, { ...at(0.4), geometry, output: { longSide: 20 } }, { version: 2, steps: [] }]) {
+      same(await open.pixels(doc), await r.pixels(src, doc, { scale: 0.5 }));
+      same(await open.apply(doc), await r.apply(src, doc, { scale: 0.5 }));
+    }
+    expect(await open.pixels(at(1))).toBeInstanceOf(ImageData);
+    open.close();
+  });
+
+  it('sends the image to the worker once, and the caller keeps its own', async () => {
+    const post = vi.spyOn(Worker.prototype, 'postMessage');
+    const cpu = await make({ backend: 'cpu', threads: 1 });
+    const src = chart(64, 64);
+    const open = cpu.open(src);
+    for (const ev of [0.1, 0.2, 0.3]) await open.pixels(at(ev));
+    const sent = post.mock.calls.filter(([, transfer]) => (transfer as Transferable[] | undefined)?.length);
+    expect(sent).toHaveLength(1);
+    expect(src.data.length).toBe(64 * 64 * 4);
+    open.close();
+  });
+
+  it('keeps several images and other renders apart', async () => {
+    for (const backend of ['gpu', 'cpu'] as const) {
+      const r = await make({ backend });
+      const [a, b] = [chart(20, 12), chart(31, 9)];
+      const [oa, ob] = [r.open(a), r.open(b)];
+      const [pa, pb, pc] = await Promise.all([oa.pixels(at(0.5)), ob.pixels(at(0.5)), r.pixels(a, at(1))]);
+      same(pa, await r.pixels(a, at(0.5)));
+      same(pb, await r.pixels(b, at(0.5)));
+      same(pc, await r.pixels(a, at(1)));
+      oa.close();
+      same(await ob.pixels(at(0.7)), await r.pixels(b, at(0.7)));
+    }
+  });
+
+  it('a bad document fails alone; a closed image and a destroyed renderer refuse', async () => {
+    for (const options of [{ backend: 'gpu' }, { backend: 'cpu' }, { backend: 'cpu', worker: false }] as const) {
+      const r = await make(options);
+      const open = r.open(chart(8, 8));
+      await expect(open.pixels({ version: 2, steps: [{ filter: 'nope' }] })).rejects.toThrow(/nope/);
+      await expect(open.pixels({ version: 2, steps: [{ filter: 'inpaint', params: {} }] })).rejects.toThrow(/mask/);
+      const last = open.pixels(at(1));
+      open.close();
+      open.close();
+      expect((await last).width).toBe(8);
+      await expect(open.pixels(at(1))).rejects.toThrow(/closed/);
+      const other = r.open(chart(8, 8));
+      r.destroy();
+      await expect(other.apply(at(1))).rejects.toThrow(/destroyed/);
+      other.close();
+      expect(() => r.open(chart(8, 8))).toThrow(/destroyed/);
+    }
+  });
+});

@@ -6,9 +6,9 @@ import { downscale } from './gpu/resize';
 import { releaseTexture } from './gpu/pool';
 import { readImage, uploadImage } from './gpu/texture';
 import { createImage, type LinearImage, type Rgba8Image } from './image';
-import { parseEdit } from './graph';
+import { parseEdit, type EditGraph } from './graph';
 import { checkMixSizes, mixMask, resizeSize, walkGraph, type GraphValue } from './graph-cpu';
-import { runGraphGpu } from './graph-gpu';
+import { runGraphGpu, type ChainNode } from './graph-gpu';
 import { blendMasked } from './mask';
 import { activeSteps, runChainCpu, type Step } from './pipeline/chain';
 import { stepReach } from './pipeline/bands';
@@ -30,7 +30,9 @@ export interface ApplyEditOptions extends ParseOptions {
   /**
    * Runs a chain on the CPU instead of the calling thread: receives the parsed steps, the framed
    * image and the scale, returns the result (it must equal `runChainCpu(steps, image, { scale, fast:
-   * true })`). Called once per chain node of a version 3 document, with the node's id (`chainDocument` in `./internal` gives its steps as a document a worker can parse). For executors that spread the
+   * true })`). Called once per chain node of a version 3 document, with the node's id (`chainDocument` in `./internal` gives its steps as a document a worker can parse). `from` is the
+   * place of the first given step among the node's enabled ones: 0, unless an image kept open renders
+   * a chain in parts. For executors that spread the
    * work over threads, see `@rullino/node`. Ignored on the GPU.
    */
   /**
@@ -41,7 +43,7 @@ export interface ApplyEditOptions extends ParseOptions {
   readonly memoryBudget?: number | undefined;
   /** Called when a render is tiled, with the tile side (texture pixels, halo included). */
   readonly onTiling?: ((info: { readonly side: number }) => void) | undefined;
-  readonly cpu?: ((steps: readonly Step[], image: LinearImage, options: { readonly scale: number; readonly node: string }) => LinearImage | Promise<LinearImage>) | undefined;
+  readonly cpu?: ((steps: readonly Step[], image: LinearImage, options: { readonly scale: number; readonly node: string; readonly from: number }) => LinearImage | Promise<LinearImage>) | undefined;
 }
 
 /** One image for a document with one input, or the images by input name (version 3). */
@@ -56,7 +58,12 @@ export type EditSources = LinearImage | Rgba8Image | Readonly<Record<string, Lin
  * they are decoded there (much faster than `decodeSrgb8` first).
  */
 export async function applyEdit(source: EditSources, edit: unknown, options: ApplyEditOptions): Promise<LinearImage> {
-  return renderEdit(source, edit, options, readImage, async (_ctx, half) => createImage(half.width, half.height, fromFloat16Array(half.data)), (img) => img);
+  return renderLinear(source, edit, options);
+}
+
+/** {@link applyEdit}, with what an open image keeps. */
+export function renderLinear(source: EditSources, edit: unknown, options: ApplyEditOptions, held?: Held): Promise<LinearImage> {
+  return renderEdit(source, edit, options, readImage, async (_ctx, half) => createImage(half.width, half.height, fromFloat16Array(half.data)), (img) => img, held);
 }
 
 /**
@@ -64,12 +71,36 @@ export async function applyEdit(source: EditSources, edit: unknown, options: App
  * result is encoded there (`readSrgb8`), which is what an interactive preview needs.
  */
 export async function applyEditPixels(source: EditSources, edit: unknown, options: ApplyEditOptions): Promise<Rgba8Image> {
-  const out = await renderEdit(source, edit, options, async (ctx, tex) => ({ data: await readSrgb8(ctx, tex), width: tex.width, height: tex.height }), readSrgb8Tiled, (img) => ({
-    data: encodeSrgb8(img),
-    width: img.width,
-    height: img.height,
-  }));
-  return out;
+  return renderPixels(source, edit, options);
+}
+
+/** {@link applyEditPixels}, with what an open image keeps. */
+export function renderPixels(source: EditSources, edit: unknown, options: ApplyEditOptions, held?: Held): Promise<Rgba8Image> {
+  return renderEdit(
+    source,
+    edit,
+    options,
+    async (ctx, tex) => ({ data: await readSrgb8(ctx, tex), width: tex.width, height: tex.height }),
+    readSrgb8Tiled,
+    (img) => ({ data: encodeSrgb8(img), width: img.width, height: img.height }),
+    held,
+  );
+}
+
+/** What an image kept open (`openEdit`) holds from one render to the next. */
+export interface Held {
+  /** The graph with the masks and LUTs equal to the last render's replaced by those (caches go by identity). */
+  intern(graph: EditGraph): EditGraph;
+  /** An input as a linear image or a texture, made the first time. */
+  image(name: string, make: () => LinearImage): LinearImage;
+  texture(ctx: GpuContext, name: string, make: () => GPUTexture): GPUTexture;
+  /** Renders a chain node, reusing what the last render left; `undefined`: not one it keeps. */
+  chainCpu(node: ChainNode, input: GraphValue<LinearImage>, run: (steps: readonly Step[], image: LinearImage, from: number) => LinearImage | Promise<LinearImage>): Promise<LinearImage> | undefined;
+  chainGpu(ctx: GpuContext, node: ChainNode, input: GraphValue<GPUTexture>): GraphValue<GPUTexture> | undefined;
+  /** Whether an image is one it keeps (then the caller of a render gets a copy). */
+  has(image: LinearImage): boolean;
+  /** Lets go of the textures (a render in tiles needs the memory, and none of them). */
+  drop(): void;
 }
 
 /** Textures a tile holds besides one per stage: its input, a mask, a pass's intermediates (ping-pong). */
@@ -103,24 +134,28 @@ async function renderEdit<T>(
   readGpu: (ctx: GpuContext, tex: GPUTexture) => Promise<T>,
   readTiled: (ctx: GpuContext, img: HalfImage, side: number) => Promise<T>,
   readCpu: (img: LinearImage) => T,
+  held?: Held,
 ): Promise<T> {
-  const graph = parseEdit(edit, options);
+  const parsed = parseEdit(edit, options);
+  const graph = held ? held.intern(parsed) : parsed;
   const longSide = graph.output.longSide;
   const ctx = options.gpu;
   const sources = bind(graph.inputs, graph.unused, source, options.scale);
 
   if (!ctx) {
-    const inputs = new Map<string, GraphValue<LinearImage>>(
-      sources.map(({ name, image, scale }) => [name, { value: isLinear(image) ? image : decodeSrgb8(image.data as Uint8Array, image.width, image.height), scale }]),
-    );
+    const linear = (image: LinearImage | Rgba8Image) => (isLinear(image) ? image : decodeSrgb8(image.data as Uint8Array, image.width, image.height));
+    const inputs = new Map<string, GraphValue<LinearImage>>(sources.map(({ name, image, scale }) => [name, { value: held ? held.image(name, () => linear(image)) : linear(image), scale }]));
     const out = (
       await walkGraph<LinearImage>(graph, inputs, async (node, ins) => {
         const [a, b] = ins as [GraphValue<LinearImage>, GraphValue<LinearImage> | undefined];
         switch (node.kind) {
           case 'chain': {
+            const run = (steps: readonly Step[], image: LinearImage, from: number) =>
+              options.cpu ? options.cpu(steps, image, { scale: a.scale, node: node.id, from }) : runChainCpu(steps, image, { scale: a.scale, fast: true });
+            const kept = held?.chainCpu(node, a, run);
+            if (kept) return { value: await kept, scale: a.scale };
             const framed = node.geometry && !isIdentityGeometry(node.geometry) ? applyGeometryCpu(a.value, node.geometry) : a.value;
-            const value = options.cpu ? await options.cpu(node.steps, framed, { scale: a.scale, node: node.id }) : runChainCpu(node.steps, framed, { scale: a.scale, fast: true });
-            return { value, scale: a.scale };
+            return { value: await run(node.steps, framed, 0), scale: a.scale };
           }
           case 'resize': {
             const [w, h] = resizeSize(node, a.value.width, a.value.height, a.scale);
@@ -135,7 +170,7 @@ async function renderEdit<T>(
     const [w, h] = longSide ? fitWithin(out.width, out.height, longSide) : [out.width, out.height];
     const shrunk = w === out.width && h === out.height ? out : downscaleCpu(out, w, h);
     // Never hand back a source itself (a resize to the same size passes it through).
-    const isSource = [...inputs.values()].some((v) => v.value === shrunk);
+    const isSource = held?.has(shrunk) || [...inputs.values()].some((v) => v.value === shrunk);
     return readCpu(isSource ? createImage(shrunk.width, shrunk.height, shrunk.data.slice()) : shrunk);
   }
 
@@ -149,6 +184,7 @@ async function renderEdit<T>(
   if (side !== undefined) {
     // Tiled (#176): every value in CPU memory as half floats, the same pixels as below.
     options.onTiling?.({ side });
+    held?.drop();
     const inputs = new Map(sources.map(({ name, image, scale }) => [name, { image: isLinear(image) ? { width: image.width, height: image.height, data: toFloat16Array(image.data, true) } : image, scale }]));
     const out = await runGraphTiled(ctx, graph, inputs, { side });
     const [w, h] = longSide ? fitWithin(out.width, out.height, longSide) : [out.width, out.height];
@@ -161,9 +197,12 @@ async function renderEdit<T>(
   let result: Awaited<ReturnType<typeof runGraphGpu>> | undefined;
   try {
     const inputs = new Map(
-      sources.map(({ name, image, scale }) => [name, { texture: own(isLinear(image) ? uploadImage(ctx, image) : uploadSrgb8(ctx, image.data as Uint8Array, image.width, image.height)), scale }]),
+      sources.map(({ name, image, scale }) => {
+        const upload = () => (isLinear(image) ? uploadImage(ctx, image) : uploadSrgb8(ctx, image.data as Uint8Array, image.width, image.height));
+        return [name, { texture: held ? held.texture(ctx, name, upload) : own(upload()), scale }];
+      }),
     );
-    result = await runGraphGpu(ctx, graph, inputs);
+    result = await runGraphGpu(ctx, graph, inputs, held && ((node, input) => held.chainGpu(ctx, node, input)));
     const out = result.texture;
     const [w, h] = longSide ? fitWithin(out.width, out.height, longSide) : [out.width, out.height];
     return await readGpu(ctx, w === out.width && h === out.height ? out : own(downscale(ctx, out, w, h)));

@@ -135,7 +135,7 @@ export class Pipeline {
     let key = `src${this.#sourceVersion}`;
     return groups.map((g) => {
       const params = g.map((s) => effectiveParams(s, this.#scale));
-      key = `${key}|${g.map((s, i) => `${s.filter.id}#${objectKey(s.filter)}${JSON.stringify(params[i], byIdentity)}${s.mask ? `@${JSON.stringify(s.mask, byIdentity)}` : ''}`).join('+')}`;
+      key = `${key}|${g.map((s, i) => stepKey(s, params[i]!)).join('+')}`;
       return { steps: g, params, key };
     });
   }
@@ -144,6 +144,9 @@ export class Pipeline {
     for (const c of this.#cache.splice(from)) releaseTexture(this.#ctx, c.output);
   }
 }
+
+/** Identifies what a step does to its input: its filter, effective params and mask. */
+export const stepKey = (s: Step, params: Record<string, unknown>): string => `${s.filter.id}#${objectKey(s.filter)}${JSON.stringify(params, byIdentity)}${s.mask ? `@${JSON.stringify(s.mask, byIdentity)}` : ''}`;
 
 /**
  * In stage keys, objects holding a Float32Array table (LUTs, raster masks) stand for themselves:
