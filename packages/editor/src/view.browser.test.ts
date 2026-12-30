@@ -1,11 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineRullinoEditor, type RullinoEditor } from './element';
 import { at, press } from './test-utils';
 
 // How the picture is looked at, which is no part of the edit: zoom and pan, the split with the original, the histogram.
 
 defineRullinoEditor();
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
 
 /** Left half dark, right half light. */
 const picture = (w: number, h: number) => {
@@ -93,6 +96,7 @@ describe('zoom', () => {
 
   it('a large picture gets more detail when it is enlarged, at the same size on the page', async () => {
     const e = await make([], 3000, 1500);
+    e.el.style.width = '1600px'; // room for more than the preview's 960 px
     const canvas = e.$<HTMLCanvasElement>('canvas');
     expect([canvas.width, canvas.height]).toEqual([960, 480]);
     const shown = canvas.offsetWidth;
@@ -106,6 +110,32 @@ describe('zoom', () => {
     expect(canvas.width).toBe(960);
   });
 
+  it('counts the pixels of the screen, and shows single ones as squares once they are large', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    const e = await make([], 3000, 1500);
+    e.el.style.width = '500px';
+    const canvas = e.$<HTMLCanvasElement>('canvas');
+    e.$('#zoom-in').click();
+    e.$('#zoom-fit').click(); // at rest the smaller one is enough
+    await e.el.whenRendered();
+    expect(canvas.width).toBe(960);
+    e.$('#zoom-in').click(); // at most 500 px x 1.4 x 2
+    await e.el.whenRendered();
+    expect(canvas.width).toBe(2048);
+    expect(getComputedStyle(canvas).imageRendering).toBe('auto');
+    for (let i = 0; i < 6; i++) e.$('#zoom-in').click();
+    expect(getComputedStyle(canvas).imageRendering).toBe('pixelated');
+  });
+
+  it('Space is the page\'s own outside the element', async () => {
+    const e = await make();
+    e.$('#zoom-in').click();
+    const space = (t: Element) => t.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true, composed: true, cancelable: true }));
+    expect(space(document.body)).toBe(true);
+    expect(space(e.$('[part=viewport]'))).toBe(false);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+  });
+
   it('the handles on the picture keep their size on screen, and still follow the pointer', async () => {
     const e = await make();
     e.$('#g-crop').click();
@@ -115,6 +145,10 @@ describe('zoom', () => {
     e.$('#zoom-in').click();
     e.$('#zoom-in').click();
     expect(corner()).toBeCloseTo(before, 0);
+    const { left } = e.stage.getBoundingClientRect();
+    e.key(e.$('.crop-overlay .mask-handle'), 'ArrowRight'); // moves the corner, not the view
+    expect(e.stage.getBoundingClientRect().left).toBe(left);
+    e.key(e.$('.crop-overlay .mask-handle'), 'ArrowLeft');
     const g = press(e.$('.crop-overlay .mask-handle'), ...at(e.stage, 0, 0));
     g.move(...at(e.stage, 0.25, 0.25));
     g.up();
@@ -165,6 +199,7 @@ describe('split view', () => {
   it('follows the framing, and gives way to what is edited on the picture and to the whole original', async () => {
     const e = await make([invert]);
     e.$('#split').click();
+    await e.el.whenRendered();
     e.$('#g-left').click();
     await e.el.whenRendered();
     const before = e.$<HTMLCanvasElement>('.before');
