@@ -63,7 +63,8 @@ The message names the step and the parameter (see [Errors](./edit-document.md#er
 - `unknown parameter "..."`: parameter names are in the [filter reference](./filters.md).
 - `unknown LUT {"ref":...}`: the renderer cannot resolve that name. The built-in looks are `look:<id>`; for your own LUTs pass `resolveLut`.
 - `its LUT "..." has no reference and cannot be serialised` (when writing a document): a loaded `.cube` file has no name. Give it one with the `lutRef` option of `serializeChain`, or keep that edit out of links.
-- `image param ... cannot be serialised`: *Remove object* and *Lens blur* hold images in memory; their results cannot go into a document or link.
+- `unknown image "..."`: the document uses *Remove object* or *Lens blur*, whose images it only names. Pass `resolveImage` to the renderer with the pixels under that name.
+- `its image "..." has no reference and cannot be serialised`: the same when writing a document: name the image with the `imageRef` option of `serializeChain`, and keep its pixels with the document.
 - A number outside a parameter's range is **not** an error: it is clamped (`ev: 99` renders as the maximum), so `validate` says `ok` for it. If a slider value seems to have no effect, compare it with the range in the [filter reference](./filters.md).
 
 ## The exported file carries the photo's metadata (or does not)

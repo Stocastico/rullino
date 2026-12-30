@@ -2,7 +2,7 @@
 // writes the rows it owns into the shared output.
 import { parentPort } from 'node:worker_threads';
 import { activeSteps, createImage, parseChain, type Step } from '@rullino/core';
-import { runChainBandRows, twoPhaseStat } from '@rullino/core/internal';
+import { runChainBandRows, tableResolvers, twoPhaseStat } from '@rullino/core/internal';
 import { filters } from '@rullino/filters';
 import type { BandJob, WorkerReply } from './threads';
 
@@ -16,7 +16,7 @@ let cached: { key: number; steps: readonly Step[] } | undefined;
 port.on('message', (job: BandJob) => {
   try {
     if (cached?.key !== job.key) {
-      const { steps } = parseChain(job.edit, { filters, resolveLut: (ref: string) => job.luts[ref] });
+      const { steps } = parseChain(job.edit, { filters, ...tableResolvers(job.tables) });
       cached = { key: job.key, steps: activeSteps(steps) };
     }
     const { width, height, band } = job;

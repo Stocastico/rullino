@@ -85,8 +85,18 @@ describe('serializeChain / parseChain', () => {
     expect(() => parseChain(doc, { filters })).toThrow(/look:gone/);
   });
 
-  it('refuses an image param (a patch cannot travel in a link) unless it is the default', () => {
-    expect(() => serializeChain([{ filter: patchFilter, params: { patch: createImage(2, 2) } }])).toThrow(/image/);
+  it('stores images by reference only, like LUTs', () => {
+    const patch = createImage(2, 2);
+    const doc = viaJson(serializeChain([{ filter: patchFilter, params: { patch } }], { imageRef: (i) => (i === patch ? 'patch:1' : undefined) }));
+    expect(stepsOf(doc)[0]!.params).toEqual({ patch: { ref: 'patch:1' } });
+    const back = parseChain(doc, { filters, resolveImage: (ref) => (ref === 'patch:1' ? patch : undefined) });
+    expect(back.steps[0]!.params!.patch).toBe(patch);
+    expect(() => parseChain(doc, { filters, resolveLut: () => identityLut(3) })).toThrow(/unknown image "patch:1"/);
+    expect(() => parseChain(doc, { filters, resolveImage: () => ({ width: 2 }) as never })).toThrow(/patch/); // not an image
+  });
+
+  it('refuses an image without a name, unless it is the default', () => {
+    expect(() => serializeChain([{ filter: patchFilter, params: { patch: createImage(2, 2) } }])).toThrow(/image "patch" has no reference/);
     expect(stepsOf(serializeChain([{ filter: patchFilter }]))[0]!.params).toEqual({});
     expect(() => parseChain({ version: 1, steps: [{ filter: 'patchy', params: { patch: { width: 1 } } }] }, { filters })).toThrow(/patch/);
   });

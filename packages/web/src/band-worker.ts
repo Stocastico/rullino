@@ -1,6 +1,6 @@
 // A band worker of the CPU renderer (see threads.ts): runs one band of a segment of a chain.
 import { activeSteps, createImage, parseChain, type Step } from '@rullino/core';
-import { runChainBandRows, twoPhaseStat } from '@rullino/core/internal';
+import { runChainBandRows, tableResolvers, twoPhaseStat } from '@rullino/core/internal';
 import { filters } from '@rullino/filters';
 import type { BandJob, BandReply } from './protocol';
 
@@ -16,7 +16,7 @@ let cached: { key: number; steps: readonly Step[] } | undefined;
 scope.onmessage = ({ data: job }) => {
   try {
     if (cached?.key !== job.key) {
-      const { steps } = parseChain(job.edit, { filters, resolveLut: (ref: string) => job.luts[ref] });
+      const { steps } = parseChain(job.edit, { filters, ...tableResolvers(job.tables) });
       cached = { key: job.key, steps: activeSteps(steps) };
     }
     const { width, height, band } = job;

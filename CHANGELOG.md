@@ -14,8 +14,8 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 ### Added
 
 - **web**: `renderer.open(image, { scale })` keeps an image open between renders: `open.pixels(edit)` and `open.apply(edit)` give what `renderer.pixels` and `renderer.apply` give, but the image is uploaded (or sent to the worker) once and a render starts from the first step that changed; `open.close()` frees it. Moving the exposure after a blur and a sharpen at 1536×1024: 598 → 73 ms on SwiftShader, 523 → 132 ms on the CPU (#195).
-
 - **editor**: zoom and pan (buttons, Ctrl+wheel, pinch, + - 0 and the arrow keys on the picture; an enlarged large picture is rendered with more detail), *Split view* with the original on one side of a line to drag, and a histogram with the `histogram` attribute (#195).
+- **core, web, node**: a document can name an image, as it names a LUT: `{ "ref": "depth:1" }` for the fill of `patch` and the depth map of `lensBlur`. `serializeChain` takes `imageRef`, `parseChain`, `parseEdit`, `applyEdit` and `createRenderer` take `resolveImage`. Documents without such names are unchanged; 0.11 refuses one that has them.
 
 ### Changed
 

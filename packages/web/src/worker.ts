@@ -2,7 +2,7 @@
 // with `threads` above 1, hands the bands of the chain to a pool of band workers (threads.ts).
 // Images opened with `renderer.open` stay here, so their renders only receive the document.
 import { applyEdit } from '@rullino/core';
-import { applyEditPixels, chainDocument, openEdit, type OpenEdit, type RenderParts } from '@rullino/core/internal';
+import { applyEditPixels, chainDocument, openEdit, tableResolvers, type OpenEdit, type RenderParts } from '@rullino/core/internal';
 import { filters } from '@rullino/filters';
 import type { RenderRequest, RenderResponse, WorkerRequest } from './protocol';
 import { createThreadedExecutor, type ThreadedExecutor } from './threads';
@@ -25,20 +25,20 @@ scope.onmessage = ({ data }) => {
   } else void render(data);
 };
 
-async function render({ id, image, edit, luts, scale, pixels, threads, pool }: RenderRequest): Promise<void> {
+async function render({ id, image, edit, tables, scale, pixels, threads, pool }: RenderRequest): Promise<void> {
   try {
     if (threads > 1 && typeof Worker !== 'undefined') executor ??= createThreadedExecutor(threads, pool);
     let bands = 0;
     let bandedMs = 0;
     let inlineMs = 0;
     const parts: RenderParts = {
-      resolveLut: (ref: string) => luts[ref],
+      ...tableResolvers(tables),
       ...(executor && {
         cpu: async (steps, framed, c) => {
           // The band workers parse the steps again: those given here, which may be part of the node's.
           const doc = chainDocument(edit, c.node);
           const given = doc.steps.filter((s) => s.enabled !== false).slice(c.from, c.from + steps.length);
-          const done = await executor!.run({ ...doc, steps: given }, luts, steps, framed, c.scale);
+          const done = await executor!.run({ ...doc, steps: given }, tables, steps, framed, c.scale);
           bands += done.bands;
           bandedMs += done.bandedMs;
           inlineMs += done.inlineMs;

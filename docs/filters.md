@@ -575,7 +575,7 @@ Select what to remove with the brush, wand or Object tool, then press Fill with 
 
 | Parameter | Label | Type | Range / options | Default | Notes |
 |---|---|---|---|---|---|
-| `patch` | Image | image | an image set by the app, not serialisable | none | The fill made by the Fill with AI button; there is nothing to set by hand. |
+| `patch` | Image | image | an image made by the app, by name in a document | none | The fill made by the Fill with AI button; there is nothing to set by hand. |
 
 ### Gradient (`gradient`)
 
@@ -744,7 +744,7 @@ Blurs by distance from the focus depth. Press Estimate depth (the first use down
 
 | Parameter | Label | Type | Range / options | Default | Notes |
 |---|---|---|---|---|---|
-| `depth` | Depth map | image | an image set by the app, not serialisable | none | The depth map made by Estimate depth; there is nothing to set by hand. |
+| `depth` | Depth map | image | an image made by the app, by name in a document | none | The depth map made by Estimate depth; there is nothing to set by hand. |
 | `focus` | Focus depth | number | 0 … 1 (step 0.01) | 0.5 | Which depth stays sharp: 1 is the nearest part of the picture, 0 the farthest. |
 | `range` | Sharp range | number | 0 … 0.5 (step 0.01) | 0.1 | How much depth around the focus also stays sharp. |
 | `radius` | Blur radius (px) | number | 0 … 40 (step 0.5), in pixels of the full-resolution image | 12 | The largest blur, in pixels, for areas far from the focus. |

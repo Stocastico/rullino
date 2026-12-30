@@ -39,7 +39,7 @@
         },
         "params": {
           "type": "object",
-          "description": "Only the params that differ from the filter's defaults; a LUT param is { \"ref\": \"<name>\" }."
+          "description": "Only the params that differ from the filter's defaults; a LUT or image param is { \"ref\": \"<name>\" }."
         },
         "enabled": {
           "const": false,

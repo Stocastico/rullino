@@ -93,6 +93,29 @@ describe('createRenderer (browser)', () => {
     expect(Array.from(rb.data)).not.toEqual(Array.from((await here(b)).data)); // scale mattered
   });
 
+  it('renders images a document names, on every backend: here, in the worker and in its band workers', async () => {
+    const map = createImage(3, 2, Float32Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 1 : (i % 7) / 6)));
+    const resolveImage = (ref: string) => (ref === 'depth:1' ? map : undefined);
+    const doc = { version: 2, steps: [{ filter: 'lensBlur', params: { depth: { ref: 'depth:1' }, radius: 4 } }, { filter: 'exposure', params: { ev: 0.3 } }] };
+    const src = chart(41, 90);
+    const here = Array.from((await applyEdit(src, doc, { filters, resolveImage })).data);
+    expect(here).not.toEqual(Array.from((await applyEdit(src, { version: 2, steps: [doc.steps[1]] }, { filters })).data));
+    let bands = 0;
+    const pool = { createAtPixels: 1, useAtPixels: 1, forceBands: true, onRender: (i: { bands: number }) => (bands += i.bands) };
+    for (const o of [{ threads: 1 }, { threads: 2, pool }, { worker: false }]) {
+      const r = await make({ backend: 'cpu', resolveImage, ...o });
+      expect(Array.from((await r.apply(src, doc)).data)).toEqual(here);
+      const open = r.open(src);
+      expect(Array.from((await open.apply(doc)).data)).toEqual(here);
+      open.close();
+    }
+    expect(bands).toBeGreaterThan(2);
+    const gpu = await make({ backend: 'gpu', resolveImage });
+    const out = await gpu.apply(src, doc);
+    expect(Math.max(...out.data.map((v, i) => Math.abs(v - here[i]!)))).toBeLessThan(0.02);
+    await expect((await make({ backend: 'cpu' })).apply(src, doc)).rejects.toThrow(/unknown image "depth:1"/);
+  }, 60_000);
+
   it('reports a bad document before reaching the worker, and errors from the worker', async () => {
     const cpu = await make({ backend: 'cpu' });
     await expect(cpu.apply(chart(4, 4), { version: 2, steps: [{ filter: 'nope', params: {} }] })).rejects.toThrow(/nope/);

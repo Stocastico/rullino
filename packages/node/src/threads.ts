@@ -1,7 +1,7 @@
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { createImage, type LinearImage, type Lut, type Step } from '@rullino/core';
-import { planBands, planSegments, runStepCpu, sumStats, twoPhaseStat, type BandPlan } from '@rullino/core/internal';
+import { createImage, type LinearImage, type Step } from '@rullino/core';
+import { planBands, planSegments, runStepCpu, sumStats, twoPhaseStat, type BandPlan, type RefTables } from '@rullino/core/internal';
 
 // CPU rendering on worker threads: the image is cut into horizontal bands (docs/design/tiled-cpu.md),
 // each worker runs the whole segment of the chain on its band plus a halo of extra rows and writes
@@ -12,9 +12,9 @@ import { planBands, planSegments, runStepCpu, sumStats, twoPhaseStat, type BandP
 /** What the main thread asks a worker to do: one band of one segment. */
 export interface BandJob {
   readonly type: 'band';
-  /** The edit document and the LUTs it names: the worker parses it again (functions cannot be posted). */
+  /** The edit document and the LUTs and images it names: the worker parses it again (functions cannot be posted). */
   readonly edit: unknown;
-  readonly luts: Readonly<Record<string, Lut>>;
+  readonly tables: RefTables;
   /** Which render and segment this is, so a worker parses a document once for all its bands. */
   readonly key: number;
   readonly scale: number;
@@ -80,7 +80,7 @@ export interface ThreadedExecutor {
    * Runs `steps` (parsed from `edit`) on `image` like `runChainCpu(steps, image, { scale, fast: true })`
    * does, bands on worker threads where the chain allows. Renders are queued, one at a time.
    */
-  run(edit: unknown, luts: ReadonlyMap<string, Lut>, steps: readonly Step[], image: LinearImage, options: RunOptions): Promise<LinearImage>;
+  run(edit: unknown, tables: RefTables, steps: readonly Step[], image: LinearImage, options: RunOptions): Promise<LinearImage>;
   /** Stops the workers and forgets the spare buffers; a render in progress fails. */
   destroy(): void;
 }
@@ -168,9 +168,8 @@ export function createThreadedExecutor(options: ThreadedOptions): ThreadedExecut
       worker.postMessage(job);
     });
 
-  const execute = async (edit: unknown, luts: ReadonlyMap<string, Lut>, steps: readonly Step[], image: LinearImage, { scale, shared: keepShared = false }: RunOptions): Promise<LinearImage> => {
+  const execute = async (edit: unknown, tables: RefTables, steps: readonly Step[], image: LinearImage, { scale, shared: keepShared = false }: RunOptions): Promise<LinearImage> => {
     if (destroyed) throw new Error('the renderer was destroyed');
-    const lutRecord = Object.fromEntries(luts);
     let current = image;
     let ours: SharedArrayBuffer | undefined; // the buffer behind `current`, if this render made it
     let enabled = 0; // steps handled so far, counted among the enabled ones
@@ -218,7 +217,7 @@ export function createThreadedExecutor(options: ThreadedOptions): ThreadedExecut
         await Promise.all(
           pool.map(async (worker) => {
             for (let band = pending.shift(); band; band = pending.shift()) {
-              const part = await call(worker, { type: 'band', edit, luts: lutRecord, key, scale, from, to: enabled, width, height, band, src: srcBuffer, ...(dst && { dst }), ...(first && { stat: first }), ...(seg.statFor && { statFor: true }) });
+              const part = await call(worker, { type: 'band', edit, tables, key, scale, from, to: enabled, width, height, band, src: srcBuffer, ...(dst && { dst }), ...(first && { stat: first }), ...(seg.statFor && { statFor: true }) });
               if (part) parts.push(part);
             }
           }),
@@ -249,8 +248,8 @@ export function createThreadedExecutor(options: ThreadedOptions): ThreadedExecut
   };
 
   return {
-    run(edit, luts, steps, image, options) {
-      const result = queue.then(() => execute(edit, luts, steps, image, options));
+    run(edit, tables, steps, image, options) {
+      const result = queue.then(() => execute(edit, tables, steps, image, options));
       queue = result.catch(() => undefined);
       return result;
     },

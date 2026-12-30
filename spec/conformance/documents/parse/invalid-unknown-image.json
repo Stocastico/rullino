@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "inputs": {
+    "photo": {}
+  },
+  "nodes": [
+    {
+      "id": "edit",
+      "from": "photo",
+      "steps": [
+        {
+          "filter": "patch",
+          "params": {
+            "patch": {
+              "ref": "patch:nowhere"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

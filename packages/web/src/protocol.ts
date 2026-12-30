@@ -1,17 +1,17 @@
-import type { LinearImage, Lut, Rgba8Image } from '@rullino/core';
-import type { BandPlan } from '@rullino/core/internal';
+import type { LinearImage, Rgba8Image } from '@rullino/core';
+import type { BandPlan, RefTables } from '@rullino/core/internal';
 
 /** An image as it crosses the worker boundary (its buffer is transferred): linear, or 8-bit pixels. */
 export type ImageMessage = LinearImage | Rgba8Image;
 
-/** Main thread -> worker: render `edit` on `image`. LUT names are resolved on the main thread. */
+/** Main thread -> worker: render `edit` on `image`. LUT and image names are resolved on the main thread. */
 export interface RenderRequest {
   readonly type: 'render';
   readonly id: number;
   /** The image, or the number of one sent before (`OpenRequest`). */
   readonly image: ImageMessage | number;
   readonly edit: unknown;
-  readonly luts: Readonly<Record<string, Lut>>;
+  readonly tables: RefTables;
   /** For an image sent here; an open one has its own. */
   readonly scale: number | undefined;
   /** Answer with 8-bit pixels (encoded in the worker) instead of a linear image. */
@@ -54,7 +54,7 @@ export interface PoolOptions {
 export interface BandJob {
   readonly type: 'band';
   readonly edit: unknown;
-  readonly luts: Readonly<Record<string, Lut>>;
+  readonly tables: RefTables;
   /** Which render and segment this is, so a worker parses a document once for all its bands. */
   readonly key: number;
   readonly scale: number;

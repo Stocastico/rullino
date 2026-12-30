@@ -33,7 +33,7 @@ function describe(p: Param): [string, string, string] {
     case 'lut':
       return ['3D LUT', '`.cube` or HaldCLUT file', 'none'];
     case 'image':
-      return ['image', 'an image set by the app, not serialisable', 'none'];
+      return ['image', 'an image made by the app, by name in a document', 'none'];
     case 'color':
       return ['colour', 'sRGB colour', hex(p.default)];
   }
