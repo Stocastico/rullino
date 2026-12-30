@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineRullinoEditor, type RullinoEditor } from './element';
 
 defineRullinoEditor();
@@ -51,6 +51,51 @@ describe('<rullino-editor>', () => {
     expect(mean(el)).toBeGreaterThan(before + 10);
     const last = events.at(-1) as { nodes: { steps: { filter: string; params: { ev: number } }[] }[] };
     expect(last.nodes[0]!.steps).toEqual([{ filter: 'exposure', params: { ev: 1 } }]);
+  });
+
+  it('uploads the picture once, not at every edit, and shows a new one when it changes', async () => {
+    const upload = vi.spyOn(GPUQueue.prototype, 'writeTexture');
+    const el = await make();
+    const pictures = () => upload.mock.calls.filter(([, , , size]) => (size as GPUExtent3DDict).width === 40 && (size as GPUExtent3DDict).height === 30).length;
+    expect(pictures()).toBe(1);
+    const shown: number[] = [];
+    for (const ev of [0.5, 1]) {
+      el.document = { version: 2, steps: [{ filter: 'exposure', params: { ev } }] };
+      await el.whenRendered();
+      shown.push(mean(el));
+    }
+    expect(shown[1]).toBeGreaterThan(shown[0]!);
+    expect(pictures()).toBe(1);
+    el.image = new ImageData(40, 30); // empty: black
+    await el.whenRendered();
+    expect(mean(el)).toBe(0);
+    // Taken out of the page and put back: a new renderer, and the picture is there.
+    el.image = picture();
+    await el.whenRendered();
+    const before = mean(el);
+    el.remove();
+    await el.whenRendered();
+    await new Promise((r) => setTimeout(r, 50));
+    document.body.append(el);
+    el.document = { version: 2, steps: [] };
+    await el.whenRendered();
+    expect(mean(el)).toBeGreaterThan(0);
+    expect(mean(el)).toBeLessThan(before);
+    upload.mockRestore();
+  });
+
+  it('the film strip gives back the textures of each round of frames', async () => {
+    const el = await make();
+    el.setAttribute('film-strip', '');
+    const show = async (ev: number) => {
+      el.document = { version: 2, steps: [{ filter: 'exposure', params: { ev } }, { filter: 'gaussianBlur', params: {} }] };
+      await el.whenRendered();
+    };
+    for (const ev of [0.1, 0.2, 0.3]) await show(ev);
+    const made = vi.spyOn(GPUDevice.prototype, 'createTexture');
+    for (const ev of [0.4, 0.5, 0.6]) await show(ev);
+    expect(made.mock.calls.filter(([d]) => d.format === 'rgba16float')).toHaveLength(0);
+    made.mockRestore();
   });
 
   it('takes a document through the property, shows it, and refuses a bad one without losing the current edit', async () => {

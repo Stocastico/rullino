@@ -11,6 +11,9 @@ import type { EditGraph, GraphNode } from './graph';
 import { checkMixSizes, mixMask, resizeSize, walkGraph, type GraphValue } from './graph-cpu';
 import { Pipeline } from './pipeline/pipeline';
 
+/** A chain node of a parsed graph. */
+export type ChainNode = Extract<GraphNode, { kind: 'chain' }>;
+
 /** The output texture of a graph and how to give back what it holds (call once, after reading it). */
 export interface GraphGpuResult {
   readonly texture: GPUTexture;
@@ -20,10 +23,11 @@ export interface GraphGpuResult {
 /**
  * Renders the graph's output node (before `output.longSide`) on the GPU. `inputs` are working
  * textures by input name with their scale; they are not owned (the caller frees them).
+ * `held` may render a chain itself, keeping what it makes (an image kept open, `openEdit`).
  */
-export async function runGraphGpu(ctx: GpuContext, graph: EditGraph, inputs: ReadonlyMap<string, { readonly texture: GPUTexture; readonly scale: number }>): Promise<GraphGpuResult> {
+export async function runGraphGpu(ctx: GpuContext, graph: EditGraph, inputs: ReadonlyMap<string, { readonly texture: GPUTexture; readonly scale: number }>, held?: (node: ChainNode, input: GraphValue<GPUTexture>) => GraphValue<GPUTexture> | undefined): Promise<GraphGpuResult> {
   const values = new Map<string, GraphValue<GPUTexture>>([...inputs].map(([name, v]) => [name, { value: v.texture, scale: v.scale }]));
-  const out = await walkGraph(graph, values, (node, ins) => renderNode(ctx, node, ins));
+  const out = await walkGraph(graph, values, (node, ins) => (node.kind === 'chain' && held?.(node, ins[0]!)) || renderNode(ctx, node, ins));
   return { texture: out.value, dispose: () => out.free?.() };
 }
 

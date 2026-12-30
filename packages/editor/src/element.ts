@@ -9,7 +9,7 @@
 // and `mask-overlay.ts` the handles on the picture; this file ties them to the model, the history and the renderer.
 import { IDENTITY_GEOMETRY, resampleRaster, type Geometry, type LinearImage, type Lut, type Mask, type RasterMask, type RasterMaskData, type Vec2 } from '@rullino/core';
 import { filters } from '@rullino/filters';
-import { createRenderer, type Renderer } from '@rullino/web';
+import { createRenderer, type OpenImage, type Renderer } from '@rullino/web';
 import { createCropOverlay, type CropOverlay } from './crop-overlay';
 import { el } from './dom';
 import { createFilmStrip, type FilmStrip } from './film-strip';
@@ -73,6 +73,8 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
     #strings: EditorStrings = DEFAULT_STRINGS;
     #luts: LutLibrary = {};
     #renderer: Promise<Renderer> | undefined;
+    /** The preview kept open in the renderer, so an edit renders from the step it changes. */
+    #kept: { preview: object; image: OpenImage } | undefined;
     #pending: Promise<unknown> = Promise.resolve();
     #dirty = false;
     #running = false;
@@ -159,7 +161,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       void this.whenRendered().then(() => {
         if (this.isConnected) return;
         void this.#renderer?.then((r) => r.destroy(), () => {});
-        this.#renderer = undefined;
+        this.#renderer = this.#kept = undefined;
       });
     }
 
@@ -375,7 +377,11 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           this.#say(this.#strings.rendering);
           try {
             const r = await (this.#renderer ??= this.#createRenderer());
-            const out = await r.pixels(preview.image, this.#shown(), { scale: preview.scale });
+            if (this.#kept?.preview !== preview) {
+              this.#kept?.image.close();
+              this.#kept = { preview, image: r.open(preview.image, { scale: preview.scale }) };
+            }
+            const out = await this.#kept.image.pixels(this.#shown());
             this.#canvas.width = out.width;
             this.#canvas.height = out.height;
             this.#canvas.getContext('2d')!.putImageData(out, 0, 0);
@@ -399,9 +405,14 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       const small = shrink(this.#source!, Math.min(PREVIEW_SIDE, Math.ceil(FRAME_SIDE / Math.max(width, height))));
       const r = await (this.#renderer ??= this.#createRenderer());
       const frames: ImageData[] = [];
-      for (let n = 0; n <= model.steps.length; n++) {
-        if (this.#dirty) return;
-        frames.push(await r.pixels(small.image, toDocument({ ...model, steps: model.steps.slice(0, n) }, this.#luts), { scale: small.scale }));
+      const open = r.open(small.image, { scale: small.scale }); // each frame goes on from the one before
+      try {
+        for (let n = 0; n <= model.steps.length; n++) {
+          if (this.#dirty) return;
+          frames.push(await open.pixels(toDocument({ ...model, steps: model.steps.slice(0, n) }, this.#luts)));
+        }
+      } finally {
+        open.close();
       }
       this.#strip?.view.setThumbnails(frames[0], new Map(model.steps.map((s, i) => [String(s.uid), frames[i + 1]!])));
     }

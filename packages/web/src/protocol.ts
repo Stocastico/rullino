@@ -6,10 +6,13 @@ export type ImageMessage = LinearImage | Rgba8Image;
 
 /** Main thread -> worker: render `edit` on `image`. LUT names are resolved on the main thread. */
 export interface RenderRequest {
+  readonly type: 'render';
   readonly id: number;
-  readonly image: ImageMessage;
+  /** The image, or the number of one sent before (`OpenRequest`). */
+  readonly image: ImageMessage | number;
   readonly edit: unknown;
   readonly luts: Readonly<Record<string, Lut>>;
+  /** For an image sent here; an open one has its own. */
   readonly scale: number | undefined;
   /** Answer with 8-bit pixels (encoded in the worker) instead of a linear image. */
   readonly pixels: boolean;
@@ -17,6 +20,21 @@ export interface RenderRequest {
   readonly threads: number;
   readonly pool: PoolOptions | undefined;
 }
+
+/** Main thread -> worker: keep this image for the renders that name it, until it is closed. No answer. */
+export interface OpenRequest {
+  readonly type: 'open';
+  readonly open: number;
+  readonly image: ImageMessage;
+  readonly scale: number | undefined;
+}
+
+export interface CloseRequest {
+  readonly type: 'close';
+  readonly open: number;
+}
+
+export type WorkerRequest = RenderRequest | OpenRequest | CloseRequest;
 
 /** Advanced options of the band workers (bundlers, tests, diagnostics). */
 export interface PoolOptions {

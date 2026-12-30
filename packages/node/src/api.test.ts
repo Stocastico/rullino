@@ -11,5 +11,5 @@ describe('@rullino/node public API', () => {
     const internal = await import('./internal');
     expect(Object.keys(internal).sort()).toEqual(['runCli']);
     expect(Object.keys(api)).not.toContain('runCli');
-  });
+  }, 60_000); // it loads the whole command line: over 5 s once in a full run on Windows
 });

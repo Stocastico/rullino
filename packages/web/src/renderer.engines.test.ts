@@ -67,6 +67,17 @@ describe(`@rullino/web in ${navigator.userAgent}`, () => {
     }
   });
 
+  it('an open image stays in the worker and gives what pixels() gives, edit after edit', async () => {
+    const r = await make({ backend: 'cpu', threads: 1 });
+    const src = chart(43, 29);
+    const open = r.open(src);
+    for (const ev of [0.1, 0.5, 1]) {
+      const doc = { version: 2, steps: [{ filter: 'gaussianBlur', params: { sigma: 2 } }, { filter: 'exposure', params: { ev } }] };
+      expect(Array.from((await open.pixels(doc)).data)).toEqual(Array.from((await r.pixels(src, doc)).data));
+    }
+    open.close();
+  });
+
   it('the CPU worker renders what applyEdit renders on this thread, bit for bit', async () => {
     const src = chart(37, 21);
     const r = await make({ backend: 'cpu' });

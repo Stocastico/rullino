@@ -16,10 +16,10 @@ import {
   type Lut,
   type Rgba8Image,
 } from '@rullino/core';
-import { applyEditPixels, encodeSamples, exportSamples, setPoolLimit } from '@rullino/core/internal';
+import { applyEditPixels, encodeSamples, exportSamples, openEdit, setPoolLimit } from '@rullino/core/internal';
 import { filters as allFilters } from '@rullino/filters';
 import { resolveLookLut } from '@rullino/presets';
-import type { PoolOptions, RenderRequest, RenderResponse } from './protocol';
+import type { PoolOptions, RenderResponse, WorkerRequest } from './protocol';
 import { resolveThreads } from './threads';
 
 export type { PoolOptions };
@@ -90,8 +90,25 @@ export interface Renderer {
    * render ran (on the GPU, or in the worker): the fast path for interactive previews.
    */
   pixels(image: LinearImage | Rgba8Image, edit: unknown, options?: { readonly scale?: number }): Promise<ImageData>;
-  /** Releases the GPU device and stops the worker. Pending renders are rejected. */
+  /**
+   * Keeps an image open to render on it again and again, as an editor does while a slider moves: the
+   * image is uploaded (or sent to the worker) once, and a render starts from the first step that
+   * changed. The results are those of {@link apply} and {@link pixels}. It holds memory until
+   * `close()`; do not change the image's pixels before that. For one render, `pixels` is enough.
+   */
+  open(image: LinearImage | Rgba8Image, options?: { readonly scale?: number }): OpenImage;
+  /** Releases the GPU device and stops the worker. Pending renders are rejected, open images closed. */
   destroy(): void;
+}
+
+/** An image kept open by {@link Renderer.open}. Its renders run one at a time, in the order asked. */
+export interface OpenImage {
+  /** {@link Renderer.apply} on this image, at the scale it was opened with. */
+  apply(edit: unknown): Promise<LinearImage>;
+  /** {@link Renderer.pixels} on this image, at the scale it was opened with. */
+  pixels(edit: unknown): Promise<ImageData>;
+  /** Frees what is kept, once the renders already asked are done. */
+  close(): void;
 }
 
 /** The CPU backend in a Web Worker: one worker, requests matched to responses by id. */
@@ -120,17 +137,27 @@ function workerBackend(threads: number, pool: PoolOptions | undefined) {
     w.onerror = (event) => failAll(new Error(`rullino's CPU worker failed: ${event.message}`));
     return w;
   };
+  const post = (request: WorkerRequest, transfer: Transferable[] = []) => (worker ??= start()).postMessage(request, transfer);
+  // A copy, transferred: the caller keeps its image. 8-bit pixels are a quarter of a linear image.
+  const copy = (image: LinearImage | Rgba8Image) => ({ width: image.width, height: image.height, data: image.data.slice() }) as LinearImage | Rgba8Image;
   return {
-    run(image: LinearImage | Rgba8Image, edit: unknown, luts: Record<string, Lut>, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> {
-      worker ??= start();
+    /** `image`: the pixels, or the number of an open image. */
+    run(image: LinearImage | Rgba8Image | number, edit: unknown, luts: Record<string, Lut>, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> {
       const id = nextId++;
-      // A copy, transferred: the caller keeps its image. 8-bit pixels are a quarter of a linear image.
-      const data = image.data.slice();
-      const request: RenderRequest = { id, image: { width: image.width, height: image.height, data } as LinearImage | Rgba8Image, edit, luts, scale, pixels, threads, pool: workerPool };
+      const sent = typeof image === 'number' ? image : copy(image);
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        worker!.postMessage(request, [data.buffer]);
+        post({ type: 'render', id, image: sent, edit, luts, scale, pixels, threads, pool: workerPool }, typeof sent === 'number' ? [] : [sent.data.buffer]);
       });
+    },
+    open(image: LinearImage | Rgba8Image, scale: number | undefined): number {
+      const open = nextId++;
+      const sent = copy(image);
+      post({ type: 'open', open, image: sent, scale }, [sent.data.buffer]);
+      return open;
+    },
+    close(open: number) {
+      if (worker) post({ type: 'close', open });
     },
     terminate() {
       worker?.terminate();
@@ -207,11 +234,13 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
   const worker = !ctx && options.worker !== false && !options.filters ? workerBackend(threads, options.pool) : undefined;
 
   let destroyed = false;
-  const run = async (image: LinearImage | Rgba8Image, edit: unknown, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> => {
+  const check = () => {
     if (destroyed) throw new Error('the renderer was destroyed');
-    if (!worker) return (pixels ? applyEditPixels : applyEdit)(image, edit, { filters, resolveLut, gpu: ctx, scale, memoryBudget: options.memoryBudget });
-    // Parsed here first: a bad document fails with its own message, and the LUTs it names are
-    // resolved on this thread (the resolver is a function, which cannot go to the worker).
+  };
+  const common = { filters, resolveLut, gpu: ctx, memoryBudget: options.memoryBudget };
+  // Parsed here first: a bad document fails with its own message, and the LUTs it names are
+  // resolved on this thread (the resolver is a function, which cannot go to the worker).
+  const inWorker = (image: LinearImage | Rgba8Image | number, edit: unknown, scale: number | undefined, pixels: boolean) => {
     const luts: Record<string, Lut> = {};
     parseEdit(edit, {
       filters,
@@ -221,12 +250,15 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
         return lut;
       },
     });
-    return worker.run(image, edit, luts, scale, pixels);
+    return worker!.run(image, edit, luts, scale, pixels);
   };
-  const apply = async (image: LinearImage | Rgba8Image, edit: unknown, o: { readonly scale?: number } = {}): Promise<LinearImage> => {
-    const out = await run(image, edit, o.scale, false);
-    return createImage(out.width, out.height, out.data as Float32Array);
+  const run = async (image: LinearImage | Rgba8Image, edit: unknown, scale: number | undefined, pixels: boolean): Promise<LinearImage | Rgba8Image> => {
+    check();
+    return worker ? inWorker(image, edit, scale, pixels) : (pixels ? applyEditPixels : applyEdit)(image, edit, { ...common, scale });
   };
+  const toLinear = (out: LinearImage | Rgba8Image) => createImage(out.width, out.height, out.data as Float32Array);
+  const toImageData = (out: LinearImage | Rgba8Image) => new ImageData(new Uint8ClampedArray(out.data.buffer as ArrayBuffer, out.data.byteOffset, out.data.length), out.width, out.height);
+  const apply = async (image: LinearImage | Rgba8Image, edit: unknown, o: { readonly scale?: number } = {}): Promise<LinearImage> => toLinear(await run(image, edit, o.scale, false));
 
   return {
     backend: ctx ? 'gpu' : 'cpu',
@@ -234,8 +266,27 @@ export async function createRenderer(options: RendererOptions = {}): Promise<Ren
     ...(ctx ? { gpu: ctx } : {}),
     apply,
     async pixels(image, edit, o = {}) {
-      const out = await run(image, edit, o.scale, true);
-      return new ImageData(new Uint8ClampedArray(out.data.buffer as ArrayBuffer, out.data.byteOffset, out.data.length), out.width, out.height);
+      return toImageData(await run(image, edit, o.scale, true));
+    },
+    open(image, o = {}) {
+      check();
+      const kept = worker ? worker.open(image, o.scale) : openEdit(image, { ...common, scale: o.scale });
+      let closed = false;
+      const render = async (edit: unknown, pixels: boolean) => {
+        check();
+        if (closed) throw new Error('the image was closed');
+        return typeof kept === 'number' ? inWorker(kept, edit, undefined, pixels) : kept[pixels ? 'pixels' : 'apply'](edit);
+      };
+      return {
+        apply: async (edit) => toLinear(await render(edit, false)),
+        pixels: async (edit) => toImageData(await render(edit, true)),
+        close() {
+          if (closed) return;
+          closed = true;
+          if (typeof kept === 'number') worker!.close(kept);
+          else kept.close();
+        },
+      };
     },
     async render(input, edit) {
       const { output } = parseEdit(edit, { filters, resolveLut });

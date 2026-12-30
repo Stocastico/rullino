@@ -103,12 +103,44 @@ describe('attachEdit', () => {
   it('renders only the latest of quick successive edits', async () => {
     const { node, renderer } = await setup();
     const edit = await attachEdit(node, { renderer, pixelRatio: 1 });
-    const pixels = vi.spyOn(renderer, 'pixels');
+    const { open } = renderer;
+    const pixels = vi.fn();
+    vi.spyOn(renderer, 'open').mockImplementation((...args) => {
+      const image = open(...args);
+      return { ...image, pixels: (doc) => (pixels(), image.pixels(doc)) };
+    });
     await Promise.all([edit.set(brighter(0.5)), edit.set(brighter(1)), edit.set(brighter(1.5)), edit.set(brighter(-2))]);
     expect(pixels.mock.calls.length).toBeLessThanOrEqual(2); // the first, then only the last
     const last = centreRed(node);
     await edit.set(brighter(-2));
     expect(centreRed(node)).toBe(last);
+  });
+
+  it('keeps one image open: the same while the size on screen is, closed when it changes and by detach()', async () => {
+    const { node, renderer } = await setup();
+    const { open } = renderer;
+    const closed: number[] = [];
+    let opened = 0;
+    vi.spyOn(renderer, 'open').mockImplementation((...args) => {
+      const n = ++opened;
+      const image = open(...args);
+      return { ...image, close: () => (closed.push(n), image.close()) };
+    });
+    const edit = await attachEdit(node, { renderer, pixelRatio: 1 });
+    await edit.set(brighter(0.5));
+    await edit.set(brighter(1));
+    expect([opened, closed]).toEqual([1, []]);
+    node.size({ width: 300, height: 225 });
+    await edit.set(brighter(1));
+    expect([opened, closed]).toEqual([2, [1]]);
+    edit.detach();
+    await vi.waitFor(() => expect(closed).toEqual([1, 2]));
+    // An edit still waiting when the node is let go opens nothing, as nobody would close it.
+    const other = await attachEdit(node, { renderer, pixelRatio: 1 });
+    const waiting = other.set(brighter(1));
+    other.detach();
+    await waiting;
+    expect(opened).toBe(2);
   });
 
   it('exports at full resolution as the document says, and detach() restores the original', async () => {

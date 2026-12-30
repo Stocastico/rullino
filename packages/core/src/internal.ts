@@ -28,6 +28,7 @@ export { setPoolLimit } from './gpu/pool';
 export { uploadSrgb8Rect } from './gpu/io';
 export { wholeFrame, type TileFrame } from './gpu/frame';
 export { applyEditPixels } from './edit';
+export { openEdit, type OpenEdit, type RenderParts } from './edit-open';
 export { bindSources, checkMixSizes, mixMask, resizeSize, runGraphCpu, walkGraph, type GraphCpuOptions, type GraphSources, type GraphValue } from './graph-cpu';
 export { runGraphGpu, type GraphGpuResult } from './graph-gpu';
 export { chainDocument } from './graph';

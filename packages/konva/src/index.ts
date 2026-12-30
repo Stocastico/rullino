@@ -1,5 +1,4 @@
-import type { LinearImage } from '@rullino/core';
-import { createRenderer, type Renderer } from '@rullino/web';
+import { createRenderer, type OpenImage, type Renderer } from '@rullino/web';
 import type Konva from 'konva';
 
 export { konvaFilter, type FilterPixels, type KonvaFilterOptions } from './filter';
@@ -36,13 +35,18 @@ export async function attachEdit(node: Konva.Image, options: AttachEditOptions =
   const renderer = options.renderer ?? (await createRenderer());
   const own = !options.renderer;
 
-  // The original shrunk (in linear light) to the size on screen, kept per size.
-  let preview: { longSide: number; image: Promise<LinearImage> } | undefined;
-  const previewFor = (longSide: number): Promise<LinearImage> => {
+  // The original shrunk (in linear light) to the size on screen, kept open in the renderer until the size changes.
+  let preview: { longSide: number; image: Promise<OpenImage> } | undefined;
+  const closePreview = () => {
+    preview?.image.then((image) => image.close(), () => {});
+    preview = undefined;
+  };
+  const previewFor = (longSide: number): Promise<OpenImage> => {
     if (preview?.longSide !== longSide) {
-      const image = longSide >= Math.max(full.width, full.height)
-        ? renderer.apply(full, { version: 2, steps: [] })
-        : renderer.apply(full, { version: 2, steps: [], output: { longSide } });
+      closePreview();
+      const image = renderer
+        .apply(full, { version: 2, steps: [], ...(longSide < Math.max(full.width, full.height) && { output: { longSide } }) })
+        .then((small) => renderer.open(small, { scale: small.width / full.width }));
       preview = { longSide, image };
       image.catch(() => preview?.image === image && (preview = undefined)); // a failure is not kept: the next set() tries again
     }
@@ -56,13 +60,14 @@ export async function attachEdit(node: Konva.Image, options: AttachEditOptions =
   let detached = false;
 
   const show = async (edit: unknown) => {
+    if (detached) return;
     const scale = node.getAbsoluteScale();
     const ratio = options.pixelRatio ?? globalThis.devicePixelRatio ?? 1;
     const onScreen = Math.max(node.width() * Math.abs(scale.x), node.height() * Math.abs(scale.y)) * ratio;
     // A crop shows only part of the source on the node: the source must be that much larger.
     const wanted = onScreen * croppedFactor(edit, full.width, full.height);
     const src = await previewFor(Math.max(1, Math.min(Math.round(wanted), Math.max(full.width, full.height))));
-    const out = await renderer.pixels(src, withoutOutput(edit), { scale: src.width / full.width });
+    const out = await src.pixels(withoutOutput(edit));
     if (detached) return;
     [canvas.width, canvas.height] = [out.width, out.height];
     canvas.getContext('2d')!.putImageData(out, 0, 0);
@@ -98,6 +103,7 @@ export async function attachEdit(node: Konva.Image, options: AttachEditOptions =
     detach() {
       if (detached) return;
       detached = true;
+      closePreview();
       node.image(original);
       node.getLayer()?.batchDraw();
       if (own) renderer.destroy();
