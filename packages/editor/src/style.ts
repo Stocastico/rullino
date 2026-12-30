@@ -39,7 +39,7 @@ button[part~="export"] { background: var(--_accent); border-color: var(--_accent
 button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--_accent); outline-offset: 2px; }
 .buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .5rem; }
-li, [part~="geometry"] { border: 1px solid var(--_border); border-radius: var(--_radius); padding: .5rem; }
+li, [part~="geometry"], [part~="selection"] { border: 1px solid var(--_border); border-radius: var(--_radius); padding: .5rem; }
 .step-header { display: flex; align-items: center; gap: .4rem; }
 .step-header strong { flex: 1; min-width: 0; }
 summary { cursor: pointer; }
