@@ -1,6 +1,6 @@
 {
   "name": "@rullino/presets",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Photo looks for rullino: LUT recipes plus vignette and grain.",
   "keywords": [
     "webgpu",
