@@ -23,6 +23,11 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 - **editor**: the preview ignores the document's `output.longSide`, which is the size of the export. A full `EditorStrings` object needs the new texts. In a document opened by the element, a mask that two or more steps have in common is their shared selection: editing it edits it for all of them (the document written back is the same).
 - **editor, konva**: the preview is kept open in the renderer, so an edit renders from the step it changes. A `Renderer` of your own passed to `attachEdit` needs `open`.
 
+### Fixed
+
+- **editor**: the tool buttons of a brush mask ran over each other once the *Object* tool was offered.
+- **editor**: properties set on `<rullino-editor>` before `defineRullinoEditor()` ran (`image`, `document`, `strings`, `selectObject`…) were silently ignored.
+
 ## [0.11.0]
 
 Object removal downloads its model again (**if you use it, upgrade: 0.10.0 and earlier get a 404**), and `<rullino-editor>` gains perspective, selection tools, LUT files, a film strip and translated filters.
