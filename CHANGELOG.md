@@ -26,6 +26,7 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 ### Fixed
 
 - **editor**: the tool buttons of a brush mask ran over each other once the *Object* tool was offered.
+- **editor**: properties set on `<rullino-editor>` before `defineRullinoEditor()` ran (`image`, `document`, `strings`, `selectObject`…) were silently ignored.
 
 ## [0.11.0]
 

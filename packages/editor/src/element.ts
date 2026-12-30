@@ -207,10 +207,26 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
       this.addEventListener('keydown', (e) => this.#key(e));
     }
 
+    /**
+     * What the page set before the element was defined are plain properties of the node, which hide the
+     * accessors: set again through them. The document last: a bad one throws.
+     */
+    #takeEarlyProperties() {
+      for (const name of ['strings', 'selectObject', 'fillArea', 'estimateDepth', 'image', 'document'] as const) {
+        if (!Object.hasOwn(this, name)) continue;
+        const self = this as Record<string, unknown>;
+        const value = self[name];
+        delete self[name];
+        self[name] = value;
+      }
+    }
+
     connectedCallback() {
+      const pictured = Object.hasOwn(this, 'image');
+      this.#takeEarlyProperties();
       if (this.#root.childElementCount === 0) this.#build();
       const src = this.getAttribute('src');
-      if (src && !this.#source) void this.#load(fetch(src).then((r) => r.blob()));
+      if (src && !this.#source && !pictured) void this.#load(fetch(src).then((r) => r.blob()));
     }
 
     attributeChangedCallback(name: string) {
