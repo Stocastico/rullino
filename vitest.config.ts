@@ -1,5 +1,5 @@
 import { playwright } from '@vitest/browser-playwright';
-import { renderOnDawn } from './packages/node/test/dawn-command';
+import { renderOnDawn } from './packages/node/test/dawn-command.ts';
 import { defineConfig } from 'vitest/config';
 import { launchOptions } from './scripts/browser-launch.mjs';
 
@@ -93,6 +93,9 @@ export default defineConfig({
         test: {
           name: 'browser',
           include: ['packages/*/src/**/*.browser.test.ts', 'apps/*/src/**/*.browser.test.ts'],
+          // After the unit project, not beside it: together they starve each other on a machine with many cores,
+          // and a different test times out in each run.
+          sequence: { groupOrder: 1 },
           browser: {
             enabled: true,
             // Runs in Node: the browser-vs-Node test renders the same documents on Dawn through it.
