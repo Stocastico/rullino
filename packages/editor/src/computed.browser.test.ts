@@ -132,6 +132,21 @@ describe('removing an object', () => {
     expect(e.has('#s2-fill-area')).toBe(false);
   });
 
+  it('an inverted mask is filled where it acts, once however often the button is pressed', async () => {
+    const holes: number[] = [];
+    const e = await make([], (el) => (el.fillArea = async ({ hole }) => (holes.push(hole.data.reduce((a, b) => a + b, 0)), { filled: flat(1) })));
+    e.choose('#add', 'patch');
+    await e.rect('#m1-tool-rect', [0, 0], [0.75, 1]);
+    e.$('#m1-invert').click();
+    e.$('#s1-fill-area').click();
+    e.$('#s1-fill-area').click();
+    await e.el.whenRendered();
+    expect(holes).toEqual([15 * 40]);
+    expect([e.pixel(0.9, 0.5), e.pixel(0.1, 0.5)]).toEqual([255, 40]);
+    await e.click('#s1-fill-area'); // but again later, if asked
+    expect(holes).toEqual([600, 600]);
+  });
+
   it('a fill that ends after the mask changed, or in another document, is dropped', async () => {
     let answer = () => {};
     const asked = async () => {
@@ -194,9 +209,57 @@ describe('depth for the lens blur', () => {
     expect(e.steps()[0]!.params.focus).toBe(0.9); // one click only
     await e.click('#undo');
     expect(e.steps()[0]!.params).toEqual({ depth: { ref } });
+    // Nothing else answers the click, not even the line of the split view under it.
+    await e.click('#split');
+    await e.click('#s1-pick-focus');
+    const line = press(e.$('#split-line'), ...at(stage, 0.5, 0.5));
+    line.move(...at(stage, 0.9, 0.5));
+    line.up();
+    expect(e.$('#split-line').getAttribute('aria-valuenow')).toBe('50');
+    expect(e.steps()[0]!.params).toHaveProperty('focus');
+    // One thing at a time on the picture.
+    e.choose('#m1-kind', 'radial');
+    await e.click('#s1-pick-focus');
+    expect(e.$('#m1-edit').getAttribute('aria-pressed')).toBe('false');
+    await e.click('#m1-edit');
+    expect(e.$('#s1-pick-focus').getAttribute('aria-pressed')).toBe('false');
     // Escape, or the button again, gives up.
     await e.click('#s1-pick-focus');
     e.$('#s1-pick-focus').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    expect(e.$('#s1-pick-focus').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('a result that comes too late', () => {
+  it('is dropped when the framing, the picture or the document is another by then', async () => {
+    let answer: (() => void) | undefined;
+    const e = await make([{ filter: 'lensBlur', params: {} }], (el) => {
+      el.estimateDepth = ({ image }) => new Promise((done) => (answer = () => done(image)));
+    });
+    const start = async () => {
+      answer = undefined;
+      e.$('#s1-estimate-depth').click();
+      while (!answer) await new Promise((r) => setTimeout(r, 5));
+    };
+    const late: [string, () => void][] = [
+      ['another document', () => (e.el.document = { version: 2, steps: [{ filter: 'lensBlur', params: { radius: 3 } }] })],
+      ['turned', () => e.$('#g-left').click()],
+      ['another picture', () => (e.el.image = picture(60, 40))],
+    ];
+    for (const [what, change] of late) {
+      await start();
+      change();
+      await new Promise((r) => setTimeout(r, 50)); // the picture loads
+      answer!();
+      await e.el.whenRendered();
+      expect(e.steps()[0]!.params, what).not.toHaveProperty('depth');
+    }
+    await e.click('#split'); // a click waiting for its focus belongs to the document it was asked in
+    await start();
+    answer!();
+    await e.el.whenRendered();
+    await e.click('#s1-pick-focus');
+    e.el.document = e.el.document;
     expect(e.$('#s1-pick-focus').getAttribute('aria-pressed')).toBe('false');
   });
 });
@@ -210,7 +273,11 @@ describe('the shared selection', () => {
     e.choose('#m0-kind', 'brush');
     await e.rect('#m0-tool-rect', [0, 0], [0.5, 1]);
     expect(e.steps().map((s) => s.mask)).toEqual([undefined, undefined]);
-    e.choose('#m1-kind', 'selection');
+    e.choose('#m1-kind', 'radial');
+    expect(e.$('.mask-overlay').querySelector('.mask-handle')).not.toBeNull();
+    e.choose('#m1-kind', 'selection'); // its own mask waits, and leaves the picture
+    await e.el.whenRendered();
+    expect(e.$('.mask-overlay').querySelector('.mask-handle')).toBeNull();
     e.choose('#m2-kind', 'selection');
     await e.el.whenRendered();
     const [a, b] = e.steps().map((s) => s.mask!);

@@ -924,10 +924,7 @@ export function defineRullinoEditor(tag = 'rullino-editor'): void {
           size: this.#size,
           edits: { live: (m) => this.#live(setMask(this.#model, uid, m)), commit: () => this.#commit() },
           choose: (kind) => {
-            if (kind === 'selection') {
-              this.#onPicture = undefined;
-              return this.#edit(setUseSelection(this.#model, uid, true));
-            }
+            if (kind === 'selection') return this.#edit(setUseSelection(this.#model, uid, true));
             this.#onPicture = kind === 'none' ? undefined : { kind: 'mask', uid }; // a new mask is there to be placed
             set(kind === 'none' ? undefined : newMask(kind, current(), this.#size ? brushRaster(this.#geometry, ...this.#size) : [1, 1]));
           },

@@ -190,7 +190,7 @@ describe('images made elsewhere', () => {
     expect(doc.nodes[0].steps[0].params).toEqual({ patch: { ref: 'fill:1' } });
     expect(fromDocument(doc, {}, images).steps[0]!.params.patch).toBe(fill);
     expect(() => fromDocument(doc)).toThrow(/unknown image "fill:1"/);
-    expect(() => setParam(m, 1, 'patch', 'fill:2', {}, images)).toThrow(/unknown image "fill:2"/);
+    for (const name of ['fill:2', 'constructor']) expect(() => setParam(m, 1, 'patch', name, {}, images)).toThrow(`unknown image "${name}"`);
     expect(setParam(m, 1, 'patch', '', {}, images).steps[0]!.params).toEqual({});
   });
 
@@ -239,6 +239,7 @@ describe('the selection shared by steps', () => {
     expect(m.steps.map((s) => s.useSelection === true)).toEqual([false, true, false, false, false, true, true]);
     expect(m.steps[1]!.mask).toBeUndefined();
     expect(masks(m)).toEqual([linear, raster(1), undefined, raster(0), linear, raster(1), raster(1)]);
+    expect(steps([raster(1), { ...raster(1), invert: true }]).selection).toBeUndefined();
     expect(steps([linear, radial, undefined, undefined]).selection).toBeUndefined();
   });
 });

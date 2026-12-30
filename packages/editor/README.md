@@ -28,11 +28,13 @@ Or in HTML: `<rullino-editor src="/photo.jpg"></rullino-editor>`.
 | `histogram` | An attribute: the histogram of the picture shown, above the controls. |
 | `addLut(name, lut)`, `luts` | LUTs documents may name besides the looks. The *LUT* filter also takes `.cube`, `.3dl` and HaldCLUT files, which join `luts` as `lut:<title>`. **A document holds the name, not the table**: keep the tables of `luts` and give them to whoever renders it (`resolveLut` of `@rullino/web` and `@rullino/node`). |
 | `selectObject` | A function that finds the object at some points; once set, brush masks offer an *Object* tool (see below). |
+| `fillArea`, `estimateDepth` | Functions that compute an image; once set, the menu offers *Remove object* and *Lens blur* (see below). |
+| `addImage(name, image)`, `images` | Images documents may name: those you add before opening a document that uses them, and the fills and depth maps computed here (`fill:…`, `depth:…`). As for LUTs, **a document holds the name, not the pixels**: keep those of `images` that it names and give them to whoever renders it (`resolveImage`). |
 | `whenRendered()` | A promise that resolves when the preview shows the latest state. |
 | `undo()`, `redo()` | What the buttons and Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y do. One drag is one step. |
 | `change`, `export` | Events (`detail.document`, `detail.blob`); they bubble and cross the shadow boundary. `change` fires while a slider or a handle moves, and once per brush stroke; not when the page sets `document`. |
 
-**Styling**: CSS custom properties (`--rullino-font`, `--rullino-text`, `--rullino-bg`, `--rullino-accent`, `--rullino-accent-text`, `--rullino-border`, `--rullino-control`, `--rullino-canvas`, `--rullino-muted`, `--rullino-radius`, `--rullino-gap`; it follows `prefers-color-scheme` by default) and `::part()` names: `root`, `stage`, `preview`, `inspector`, `toolbar`, `undo`, `redo`, `compare`, `split`, `zoom`, `histogram`, `viewport`, `geometry`, `strip`, `add`, `steps`, `step`, `mask`, `move`, `remove`, `export`, `status`.
+**Styling**: CSS custom properties (`--rullino-font`, `--rullino-text`, `--rullino-bg`, `--rullino-accent`, `--rullino-accent-text`, `--rullino-border`, `--rullino-control`, `--rullino-canvas`, `--rullino-muted`, `--rullino-radius`, `--rullino-gap`; it follows `prefers-color-scheme` by default) and `::part()` names: `root`, `stage`, `preview`, `inspector`, `toolbar`, `undo`, `redo`, `compare`, `split`, `zoom`, `histogram`, `viewport`, `geometry`, `selection`, `strip`, `add`, `steps`, `step`, `mask`, `move`, `remove`, `export`, `status`.
 
 **Accessibility**: every control has a label, the status line is a polite live region, focus is visible and stays where it was when the panels change, and the handles on the picture and the curve points move with the arrow keys (Shift for bigger steps). CI runs axe on the element with every kind of control on screen, light and dark. On the picture itself (Tab reaches it), `+`, `-` and `0` zoom and the arrows move it; Space with a drag, the wheel or two fingers do so with a pointer. The split view's line is a slider. The brush, shapes, wand and object tools need a pointer. A manual audit with screen readers has not been done.
 
@@ -51,6 +53,25 @@ function selectObjects(editor: RullinoEditor, sam: SamSegmenter) { // from creat
   };
 }
 ```
+
+**Removing objects and estimating depth** need models too:
+
+```ts
+import type { RullinoEditor } from '@rullino/editor';
+import { growMask, type DepthEstimator, type Inpainter } from '@rullino/ml';
+
+function addModels(editor: RullinoEditor, migan: Inpainter, depthAnything: DepthEstimator) { // from createMiganInpainter, createDepthEstimator
+  editor.fillArea = async ({ image, hole }) => {
+    const grown = growMask(hole, 3); // an object's soft edge would stay as an outline
+    return { filled: await migan.inpaint(image, grown), hole: grown };
+  };
+  editor.estimateDepth = ({ image }) => depthAnything.estimate(image);
+}
+```
+
+Both see the original as it is framed at that moment (at most 1024 px): crop and turn the picture first, or press the button again afterwards.
+
+**A selection for several steps**: select an area once in *Selection*, then choose *The selection* in the mask menu of each step that should act there. A document has no shared masks, so it repeats the mask in each step; when the element opens a document, the mask that two or more steps have in common is the selection again.
 
 **In a framework**: it is a plain custom element, so set `image` and `document` as properties and listen to its events.
 
@@ -91,7 +112,7 @@ async function editNode(editor: RullinoEditor, node: Parameters<typeof attachEdi
 }
 ```
 
-**Not yet**: the playground uses the element's widgets, not the element itself; tools that compute an image (removing an object, depth for the lens blur) are only in the playground, because a document cannot carry their result.
+**Not yet**: the playground uses the element's widgets, not the element itself.
 
 The state lives in `model.ts` (exported: `addStep`, `setParam`, `setMask`, `setGeometry`, `moveStep`, `toDocument`, `fromDocument`, `controlsFor`…), which has no DOM, so another UI can reuse it.
 
