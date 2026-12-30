@@ -11,6 +11,12 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+## [0.12.0]
+
+`<rullino-editor>` can remove objects and blur by distance with the models you give it, and gains zoom, a split view, a histogram and a selection steps can share. A document can name the images it needs, and an image kept open renders again only from the step that changed.
+
+**Before you upgrade**: documents written by 0.11 render as before. A document that names an image (`{ "ref": "…" }` in `patch` or `lensBlur`) needs 0.12, and the image itself, saved next to it and given back through `resolveImage` or the editor's `addImage`. If you build a full `EditorStrings` object, it needs the new texts. A `Renderer` of your own passed to `attachEdit` in `@rullino/konva` needs `open`.
+
 ### Added
 
 - **web**: `renderer.open(image, { scale })` keeps an image open between renders: `open.pixels(edit)` and `open.apply(edit)` give what `renderer.pixels` and `renderer.apply` give, but the image is uploaded (or sent to the worker) once and a render starts from the first step that changed; `open.close()` frees it. Moving the exposure after a blur and a sharpen at 1536×1024: 598 → 73 ms on SwiftShader, 523 → 132 ms on the CPU (#195).
