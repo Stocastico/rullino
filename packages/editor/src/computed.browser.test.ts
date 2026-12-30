@@ -1,4 +1,5 @@
 import { createImage, type LinearImage } from '@rullino/core';
+import { page } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineRullinoEditor, type RullinoEditor } from './element';
 import { DEFAULT_STRINGS } from './strings';
@@ -227,6 +228,23 @@ describe('depth for the lens blur', () => {
     await e.click('#s1-pick-focus');
     e.$('#s1-pick-focus').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
     expect(e.$('#s1-pick-focus').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('the buttons', () => {
+  it('hold their texts, with every tool offered', async () => {
+    const e = await make([], (el) => {
+      el.selectObject = async () => undefined;
+      el.fillArea = async ({ image }) => ({ filled: image });
+      el.estimateDepth = async ({ image }) => image;
+    });
+    e.choose('#add', 'patch');
+    e.choose('#add', 'lensBlur');
+    for (const d of e.el.shadowRoot!.querySelectorAll('details')) d.open = true;
+    await page.viewport(1300, 900); // the panel beside the picture, at its narrowest
+    const cut = [...e.el.shadowRoot!.querySelectorAll('button')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent);
+    expect(e.has('#m1-tool-object')).toBe(true);
+    expect(cut).toEqual([]);
   });
 });
 
