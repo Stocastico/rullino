@@ -1,3 +1,4 @@
+import type { LinearImage } from '@rullino/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineRullinoEditor, type RullinoEditor } from './element';
 
@@ -235,5 +236,28 @@ describe('<rullino-editor>', () => {
     await el.whenRendered();
     expect(exports).toBe(0);
     expect(changes).toHaveLength(1);
+  });
+});
+
+describe('what the page sets before the element is defined', () => {
+  it('reaches it once it is, and its picture wins over src', async () => {
+    const tag = 'rullino-editor-late';
+    const el = document.createElement(tag) as RullinoEditor;
+    const fill = async ({ image }: { image: LinearImage }) => ({ filled: image });
+    const image = new ImageData(new Uint8ClampedArray(30 * 20 * 4).fill(100), 30, 20);
+    const doc = { version: 2, steps: [{ filter: 'invert', params: {} }] };
+    Object.assign(el, { document: doc, fillArea: fill, strings: { export: 'Esporta' }, image });
+    el.setAttribute('src', 'data:image/svg+xml,broken');
+    document.body.append(el);
+    defineRullinoEditor(tag);
+    await el.whenRendered();
+    expect(el.fillArea).toBe(fill);
+    expect(el.strings.export).toBe('Esporta');
+    expect((el.document as { nodes: { steps: unknown[] }[] }).nodes[0]!.steps).toEqual(doc.steps);
+    expect(el.shadowRoot!.querySelector('canvas')!.width).toBe(30);
+    expect(el.shadowRoot!.querySelector('[part=status]')!.textContent).toBe('Ready');
+    el.document = { version: 2, steps: [] }; // a setter again, not a plain property
+    expect((el.document as { version: number }).version).toBe(3);
+    el.remove();
   });
 });

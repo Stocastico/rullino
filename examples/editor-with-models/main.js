@@ -5,7 +5,7 @@ import { defineRullinoEditor } from '@rullino/editor';
 import { createDepthEstimator, createMiganInpainter, createSamSegmenter, DEPTH_ANYTHING_V2_SMALL, fetchModel, growMask, MIGAN, SLIMSAM_77 } from '@rullino/ml';
 import * as ort from 'onnxruntime-web/wasm';
 
-defineRullinoEditor(); // first: what is set on the element before does not reach it
+defineRullinoEditor();
 const editor = document.querySelector('rullino-editor');
 const status = document.querySelector('#status');
 const options = { sessionOptions: { executionProviders: ['wasm'] } };
