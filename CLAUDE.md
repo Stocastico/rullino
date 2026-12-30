@@ -32,7 +32,7 @@ pnpm test:ml          # the real SlimSAM, MI-GAN and Depth Anything models on ON
 pnpm test:large       # a 200 MP image in tiles on Dawn within a 256 MB memory budget (minutes, several GB of RAM; RULLINO_LARGE_MP=12 for a quick run); not in the required check
 pnpm test:fuzz        # the property tests (*.property.test.ts: document parsers, band / tile planners) with 20 000 runs each (RULLINO_FUZZ_RUNS, RULLINO_FUZZ_SEED to replay); CI job `fuzz`
 pnpm test:engines     # @rullino/web in Playwright's Firefox and WebKit (*.engines.test.ts: CPU path, backend choice); `RULLINO_E2E_BROWSERS=firefox,webkit pnpm test:e2e:cpu` runs the playground in them (CI job `engines`; locally `pnpm exec playwright install --with-deps firefox webkit` first)
-pnpm test:e2e:ml      # the playground's Object, Remove object and Lens blur tools with the real models (after build; models served locally)
+pnpm test:e2e:ml      # the playground's Object, Remove object and Lens blur tools with the real models, then examples/editor-with-models (after build; models served locally)
 pnpm bench            # GPU timings per filter + a chain at 1024x768 (SwiftShader numbers: compare runs, not machines)
 pnpm report:parity    # how far THIS machine's GPU is from the CPU references, per filter and case (writes and prints packages/filters/report/parity-report.md; informational, never fails on numbers): run it on real hardware
 pnpm bench:cpu        # CPU reference vs fast path: the PLAN chains at 12 MP (`chains --size 1155x866` for 1 MP) and every filter at 1024x768 (`filters --only <id>`)

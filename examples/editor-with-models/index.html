@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rullino: a photo editor that removes objects</title>
+    <style>
+      body { margin: 0; padding: 16px; font: 14px system-ui, sans-serif; }
+      header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; }
+      output { min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label>Photo <input id="photo" type="file" accept="image/*" /></label>
+      <button id="save" type="button">Save the edit</button>
+      <button id="open" type="button">Open the saved edit</button>
+      <output id="status"></output>
+    </header>
+    <rullino-editor film-strip></rullino-editor>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
