@@ -90,6 +90,16 @@ export interface EditorStrings {
   toHere: string;
   editStep: string;
   lutFile: string;
+  /** The area steps can share, and how a step's mask menu calls it. */
+  selection: string;
+  selectionHint: string;
+  selectionUse: string;
+  selectionEdit: string;
+  fill: string;
+  fillNothing: string;
+  depth: string;
+  focusPick: string;
+  computing: string;
   lutFailed: string;
   /** The groups of the effects menu, by category id. */
   categories: Readonly<Record<string, string>>;
@@ -178,6 +188,15 @@ export const DEFAULT_STRINGS: EditorStrings = {
   original: 'Original',
   toHere: 'Up to here',
   editStep: 'Edit',
+  selection: 'Selection',
+  selectionHint: 'Select an area once, then choose "The selection" in the mask menu of each step that should act there.',
+  selectionUse: 'The selection',
+  selectionEdit: 'Edit the selection',
+  fill: 'Fill the area',
+  fillNothing: 'Select what to remove first.',
+  depth: 'Estimate the depth',
+  focusPick: 'Pick the focus on the picture',
+  computing: 'Computing…',
   lutFile: 'Load a LUT file (.cube, .3dl, HaldCLUT)',
   lutFailed: 'Could not read',
   categories: { adjust: 'Adjust', look: 'Look', classic: 'Classic', stylize: 'Stylize' },

@@ -111,7 +111,7 @@ export const emptyModel = (): EditorModel => ({ steps: [], next: 1 });
 const needsMask = (id: string) => (filterOf(id) as { usesMask?: boolean }).usesMask === true;
 
 /** Filters that work on an area of their own, which is not the shared selection. */
-const ownArea = (id: string) => needsMask(id) || id === 'patch';
+export const ownArea = (id: string) => needsMask(id) || id === 'patch';
 
 /**
  * Adds a step at the end; `patch`, whose fill is made from the original picture, goes before the steps that

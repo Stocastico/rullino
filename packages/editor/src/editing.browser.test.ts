@@ -658,6 +658,12 @@ describe('accessibility (axe)', () => {
         ]);
         e.el.setAttribute('film-strip', '');
         e.el.setAttribute('histogram', '');
+        e.el.fillArea = async ({ image }) => ({ filled: image });
+        e.el.estimateDepth = async ({ image }) => image;
+        e.el.addStep('patch');
+        e.el.addStep('lensBlur');
+        e.input('#m0-kind', 'radial', ['change']);
+        e.input('#m8-kind', 'selection', ['change']);
         e.click('#split');
         e.click('#zoom-in');
         await e.el.whenRendered();

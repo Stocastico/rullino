@@ -77,7 +77,7 @@ export function geometryPanel(host: GeometryHost): Node[] {
 /** Brush masks are drawn at the proportions of the picture (so dabs stay round), at up to this many pixels. */
 const BRUSH_SIDE = 1024;
 
-export type MaskKind = 'none' | 'linear' | 'radial' | 'brush';
+export type MaskKind = 'none' | 'selection' | 'linear' | 'radial' | 'brush';
 
 /** The size of a brush mask's raster for a picture of w x h pixels under a geometry. */
 export function brushRaster(g: Geometry, w: number, h: number): [number, number] {
@@ -86,7 +86,7 @@ export function brushRaster(g: Geometry, w: number, h: number): [number, number]
 }
 
 /** A new mask of a kind, keeping the inversion and opacity of the one it replaces. */
-export function newMask(kind: Exclude<MaskKind, 'none'>, old: Mask | undefined, raster: readonly [number, number]): Mask {
+export function newMask(kind: Exclude<MaskKind, 'none' | 'selection'>, old: Mask | undefined, raster: readonly [number, number]): Mask {
   const keep = { ...(old?.invert ? { invert: true } : {}), ...(old?.opacity !== undefined ? { opacity: old.opacity } : {}) };
   if (kind === 'linear') return { kind, from: [0.5, 0.25], to: [0.5, 0.75], ...keep };
   if (kind === 'radial') return { kind, center: [0.5, 0.5], radius: [0.3, 0.3], feather: 0.5, ...keep };
@@ -106,7 +106,10 @@ export interface Brush {
 
 export interface MaskHost {
   readonly strings: EditorStrings;
-  /** The step's current mask, read at each use: it also changes on the picture, without a rebuild of the panel. */
+  /** Whether the step acts on the shared selection; undefined where that is not a choice. */
+  readonly shared: boolean | undefined;
+  editSelection(): void;
+  /** The step's current mask (or the selection itself), read at each use: it also changes on the picture, without a rebuild of the panel. */
   readonly mask: Mask | undefined;
   readonly brush: Brush;
   /** Whether the step's filter cannot do without a mask. */
@@ -128,8 +131,13 @@ export function maskPanel(host: MaskHost, uid: number): Node[] {
   const { strings: t } = host;
   const m = host.mask;
   const id = (name: string) => `m${uid}-${name}`;
-  const kinds = { ...(host.required ? {} : { none: t.maskNone }), linear: t.maskLinear, radial: t.maskRadial, ...(host.size || m?.kind === 'raster' ? { brush: t.maskBrush } : {}) };
-  const kind = menu({ id: id('kind'), name: 'mask', label: t.mask, options: kinds, value: !m ? 'none' : m.kind === 'raster' ? 'brush' : m.kind }, (k) => host.choose(k as MaskKind));
+  const kinds = { ...(host.required ? {} : { none: t.maskNone }), ...(host.shared === undefined ? {} : { selection: t.selectionUse }), linear: t.maskLinear, radial: t.maskRadial, ...(host.size || m?.kind === 'raster' ? { brush: t.maskBrush } : {}) };
+  const kind = menu({ id: id('kind'), name: 'mask', label: t.mask, options: kinds, value: host.shared ? 'selection' : !m ? 'none' : m.kind === 'raster' ? 'brush' : m.kind }, (k) => host.choose(k as MaskKind));
+  if (host.shared) {
+    const edit = el('button', { id: id('edit-selection'), type: 'button', textContent: t.selectionEdit });
+    edit.addEventListener('click', () => host.editSelection());
+    return [kind, el('div', { className: 'buttons control' }, edit)];
+  }
   if (!m) return [kind];
   const edit = el('button', { id: id('edit'), type: 'button', textContent: t.maskEdit, attrs: { 'aria-pressed': String(host.editing) } });
   edit.addEventListener('click', () => host.edit(!host.editing));

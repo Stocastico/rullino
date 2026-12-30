@@ -23,6 +23,7 @@ export const STYLE = `
 [part~="stage"] { transform-origin: 0 0; touch-action: pan-x pan-y; }
 [part~="stage"].zoomed { touch-action: none; }
 [part~="stage"].panning, [part~="stage"].panning * { cursor: grab !important; }
+[part~="stage"].picking { cursor: crosshair; }
 [part~="stage"].pixelated canvas { image-rendering: pixelated; }
 [part~="viewport"] { width: fit-content; max-width: 100%; border-radius: var(--_radius); }
 [part~="viewport"].clipped { overflow: hidden; }
