@@ -11,6 +11,14 @@ All notable changes to the `@rullino/*` packages (core, filters, presets, ml, co
 
 ## [Unreleased]
 
+### Added
+
+- **web**: `renderer.open(image, { scale })` keeps an image open between renders: `open.pixels(edit)` and `open.apply(edit)` give what `renderer.pixels` and `renderer.apply` give, but the image is uploaded (or sent to the worker) once and a render starts from the first step that changed; `open.close()` frees it. Moving the exposure after a blur and a sharpen at 1536×1024: 598 → 73 ms on SwiftShader, 523 → 132 ms on the CPU (#195).
+
+### Changed
+
+- **editor, konva**: the preview is kept open in the renderer, so an edit renders from the step it changes. A `Renderer` of your own passed to `attachEdit` needs `open`.
+
 ## [0.11.0]
 
 Object removal downloads its model again (**if you use it, upgrade: 0.10.0 and earlier get a 404**), and `<rullino-editor>` gains perspective, selection tools, LUT files, a film strip and translated filters.

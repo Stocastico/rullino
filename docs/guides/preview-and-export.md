@@ -67,6 +67,8 @@ export async function drawPreview(renderer: Renderer, photo: ImageBitmap, canvas
 }
 ```
 
+While a slider moves, keep the reduced copy open instead of passing it at every call: `const open = renderer.open(pixels, { scale })`, then `open.pixels(edit)` for each edit and `open.close()` at the end. The pixels are the same, and only the steps from the one that changed run again.
+
 Render one preview at a time and keep only the latest request while a render is running (see [`examples/worker-fallback`](https://github.com/Stocastico/rullino/tree/main/examples/worker-fallback)).
 
 ## 4. Export the original

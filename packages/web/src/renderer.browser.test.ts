@@ -158,7 +158,8 @@ const sameBytes = (a: LinearImage, b: LinearImage) => {
   expect(i, `first difference at channel ${i}: ${a.data[i]} against ${b.data[i]}`).toBe(a.data.length);
 };
 
-describe('createRenderer({ threads }) (browser)', () => {
+// The first ones pay for loading the workers' modules: over 15 s in a full run on Windows (docs/dev/traps.md).
+describe('createRenderer({ threads }) (browser)', { timeout: 60_000 }, () => {
   const documents: Record<string, unknown> = {
     'look, blur, curves and a mask': edit,
     'pointwise only': { version: 2, steps: [{ filter: 'exposure', params: { ev: 0.5 } }, { filter: 'vignette', params: {} }] },
@@ -292,7 +293,7 @@ describe('createRenderer({ threads }) (browser)', () => {
 });
 
 
-describe('renderer.open (browser)', () => {
+describe('renderer.open (browser)', { timeout: 60_000 }, () => {
   const at = (ev: number, sigma = 2) => ({ version: 2, steps: [{ filter: 'invert', enabled: false }, { filter: 'gaussianBlur', params: { sigma } }, { filter: 'exposure', params: { ev } }, ...edit.steps] });
   const same = (a: { data: ArrayLike<number> }, b: { data: ArrayLike<number> }) => expect(Array.from(a.data)).toEqual(Array.from(b.data));
 

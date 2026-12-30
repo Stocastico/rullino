@@ -35,6 +35,26 @@ export async function exportPhoto(file: File, edit: unknown): Promise<Blob> {
 - `renderer.apply(image, doc, { scale })` works on linear images (see `applyEdit` in `@rullino/core`). On the CPU, render previews at reduced size and pass `scale` (e.g. 0.25 for a quarter-size copy), so pixel-sized params such as blur radii look the same as at full size: a 1 MP preview takes a few hundred milliseconds, a 12 MP export a few seconds.
 - With custom `filters` the CPU backend runs on the main thread (functions cannot be sent to a worker); `worker: false` does the same for built-in filters.
 
+### An editor: keep the image open
+
+`pixels` starts from nothing at every call. When the same image is rendered again and again, as while a slider moves, open it: it is uploaded (or sent to the worker) once, and each render starts from the first step that changed.
+
+```ts
+import { createRenderer } from '@rullino/web';
+
+const renderer = await createRenderer();
+
+export function preview(image: ImageData, scale: number, show: (pixels: ImageData) => void) {
+  const open = renderer.open(image, { scale }); // scale: the preview's size relative to the original
+  return {
+    update: async (edit: unknown) => show(await open.pixels(edit)), // the same pixels as renderer.pixels(image, edit, { scale })
+    close: () => open.close(), // it holds memory until then
+  };
+}
+```
+
+Renders of one open image run one at a time, in the order asked: while one runs, keep only the latest edit. Do not change the image's pixels while it is open. On the GPU the result of every step (or run of colour steps) stays in memory; on the CPU one intermediate image does.
+
 ### Threads
 
 On the CPU, large images can be cut into horizontal bands that a pool of workers renders at once, with the same result as one thread **bit for bit**:
